@@ -9,7 +9,7 @@ from oj_crawler.base import Problem, SiteAdapter
 from oj_crawler.runner import crawl_site
 from oj_crawler.storage import render_markdown, save_problem
 from oj_crawler.utils import html_to_markdown, normalize_latex, safe_name
-from oj_crawler.validate import _check_one, validate_dir
+from oj_crawler.validate import _check_errors, _check_one, _check_warnings, validate_dir
 
 
 def test_safe_name():
@@ -59,14 +59,24 @@ def test_save_problem(tmp_path: Path):
 
 def test_validate_detects_issues():
     base = {"title": "T", "url": "http://x/1", "samples": [{"input": "1", "output": "2"}]}
-    ok = {**base, "statement_markdown": "Given $n$, compute $n^2$ for all inputs and output the answer modulo 1e9+7."}
-    assert _check_one(ok) == []
-    bad = {**base, "statement_markdown": "Given $n computes n^2 for all inputs and output the answer modulo 1e9+7."}
-    assert any("$ 定界符" in i for i in _check_one(bad))
+    ok_text = "Given $n$, compute $n^2$ for all inputs and output the answer modulo 1e9+7."
+    assert _check_errors({**base, "statement_markdown": ok_text}) == []
+    assert _check_warnings({**base, "statement_markdown": ok_text}) == []
+    # 硬错误
     assert "空题面" in _check_one({"statement_markdown": "", "statement_html": ""})
-    assert "疑似乱码" in _check_one({**base, "statement_markdown": "Ã©tÃ© " * 20})
-    assert "无样例" in _check_one({**base, "samples": [], "statement_markdown": "Given $n$ compute $n^2$ and print it modulo 1e9+7."})
-    assert "公式占位符残留" in _check_one({**base, "statement_markdown": "Given ZZMATHPLACEHOLDER1ZZ compute it modulo 1e9+7 now."})
+    assert "疑似乱码" in _check_errors({**base, "statement_markdown": "Ã©tÃ© " * 20})
+    assert "公式占位符残留" in _check_errors(
+        {**base, "statement_markdown": "Given ZZMATHPLACEHOLDER1ZZ compute it modulo 1e9+7 now."}
+    )
+    assert "标题为空" in _check_errors({**base, "title": "", "statement_markdown": ok_text})
+    # 警告
+    odd = "Given $n computes n^2 for all inputs and output modulo 1e9+7 please."
+    assert any("$ 定界符" in i for i in _check_warnings({**base, "statement_markdown": odd}))
+    assert "无样例" in _check_warnings({**base, "samples": [], "statement_markdown": ok_text})
+    assert any("cases" in i for i in _check_warnings({**base, "statement_markdown": "$\\begin{cases}1\\end{cases}$ then $\\begin{cases}2$ alone."}))
+    assert "疑似 \\xNN 转义残留" in _check_warnings(
+        {**base, "statement_markdown": "print \\x20 ok and then compute something long enough for the length rule."}
+    )
 
 
 def test_validate_dir(tmp_path: Path):
@@ -111,3 +121,35 @@ def test_crawl_site_limit_and_resume(tmp_path: Path):
     assert s2["skipped"] == 2 and s2["failed"] == 1 and s2["saved"] == 1
     s3 = crawl_site(adapter, tmp_path, log=lambda m: None)
     assert s3["skipped"] == 3 and s3["failed"] == 1 and s3["saved"] == 1  # 第 5 题补上
+
+
+class EmptyAdapter(SiteAdapter):
+    name = "empty"
+    display_name = "Empty"
+    delay = 0.2
+
+    def list_problems(self, limit=None):
+        for i in range(1, 15):
+            yield {"id": str(i), "title": f"T{i}", "url": f"http://x/{i}"}
+
+    def fetch_problem(self, ref):
+        return Problem(site=self.name, problem_id=ref["id"], title="t", url=ref["url"])  # 空题面
+
+
+def test_crawl_site_rejects_empty_statement_and_aborts(tmp_path: Path):
+    stats = crawl_site(EmptyAdapter(), tmp_path, log=lambda m: None, max_consecutive_failures=5)
+    assert stats["saved"] == 0
+    assert stats["failed"] == 5 and stats["aborted"] is True
+    assert not (tmp_path / "empty").exists() or not list((tmp_path / "empty").glob("*.json"))
+
+
+def test_render_interaction_sample():
+    p = Problem(
+        site="demo",
+        problem_id="2",
+        title="I",
+        statement_markdown="Statement",
+        samples=[{"kind": "interaction", "input": "", "output": "> ? 1\n< 2"}],
+    )
+    md = render_markdown(p)
+    assert "交互记录" in md and "? 1" in md

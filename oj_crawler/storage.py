@@ -53,6 +53,12 @@ def render_markdown(p: Problem) -> str:
             lines.append("")
             lines.append(f"### 样例 {i}")
             lines.append("")
+            if s.get("kind") == "interaction":
+                lines.append("交互记录：")
+                lines.append("```")
+                lines.append(str(s.get("output", "")))
+                lines.append("```")
+                continue
             lines.append("输入：")
             lines.append("```")
             lines.append(str(s.get("input", "")))

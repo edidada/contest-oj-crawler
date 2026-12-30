@@ -7,7 +7,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, extract_pre_pairs, html_to_markdown
+from ..utils import decode_html, html_to_markdown
 
 
 class CsesAdapter(SiteAdapter):
@@ -58,7 +58,20 @@ class CsesAdapter(SiteAdapter):
                     }
                 )
         if not samples:
-            samples = extract_pre_pairs(soup.select_one("div.content"))
+            pres = soup.select("div.content pre")
+            if len(pres) >= 2:
+                for i in range(0, len(pres) - 1, 2):
+                    samples.append(
+                        {
+                            "input": pres[i].get_text("\n").strip("\n "),
+                            "output": pres[i + 1].get_text("\n").strip("\n "),
+                        }
+                    )
+            elif len(pres) == 1:
+                # 交互题：Example 只有一个 pre（交互记录）
+                samples.append(
+                    {"kind": "interaction", "input": "", "output": pres[0].get_text("\n").strip("\n ")}
+                )
 
         return Problem(
             site=self.name,

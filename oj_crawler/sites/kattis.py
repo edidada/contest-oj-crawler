@@ -1,4 +1,8 @@
-"""Kattis（open.kattis.com）适配器。"""
+"""Kattis（open.kattis.com）适配器。
+
+说明：Kattis 列表页没有分页链接（分页靠前端），也没有发布时间字段，
+所以「latest」无法按时间排序，统一按站点默认顺序（字母序分页）逐页抓取。
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, extract_pre_pairs, html_to_markdown, max_int_from_links
+from ..utils import decode_html, extract_pre_pairs, html_to_markdown
 
 
 class KattisAdapter(SiteAdapter):
@@ -34,22 +38,23 @@ class KattisAdapter(SiteAdapter):
                     "url": f"https://open.kattis.com/problems/{slug}",
                 }
             )
-        return refs, max_int_from_links(soup, r"page=(\d+)")
+        return refs
 
     def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
-        first_refs, max_page = self._parse_page(0)
-        if self.order == "latest":
-            pages = list(range(max_page, 0, -1)) + [0]
-        else:
-            pages = [0] + list(range(1, max_page + 1))
         seen = set()
-        for page in pages:
-            refs = first_refs if page == 0 else self._parse_page(page)[0]
+        page = 0
+        while page < 200:
+            refs = self._parse_page(page)
+            fresh = 0
             for r in refs:
                 if r["id"] in seen:
                     continue
                 seen.add(r["id"])
+                fresh += 1
                 yield r
+            if fresh == 0:
+                break
+            page += 1
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])
@@ -58,6 +63,8 @@ class KattisAdapter(SiteAdapter):
         title = title_node.get_text(" ", strip=True) if title_node else ref.get("title", "")
         node = soup.select_one("div.problembody") or soup.select_one("#problem-body")
         html = str(node) if node else ""
+        if not html:
+            raise RuntimeError("未找到题面容器 div.problembody（可能被限流或页面改版）")
 
         samples = []
         for table in soup.select("table.sample"):

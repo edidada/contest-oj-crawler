@@ -38,7 +38,7 @@ contest-oj-crawler/
 | luogu | 洛谷 | SSR 内嵌 JSON | ✅ 已实现 | 解析 `lentille-context` 数据块；匿名可用，Cookie 仅作兜底 |
 | atcoder | AtCoder | 资源 + 网页 | ✅ 已实现 | 题表用 kenkoooo `problems.json` |
 | cses | CSES Problem Set | 静态页 | ✅ 已实现 | 结构简单 |
-| kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页爬 |
+| kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页爬；无时间序，latest 等同默认顺序 |
 | poj | POJ 北大 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
 | hdu | HDU 杭电 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
 | uoj | UOJ | 静态页 | ✅ 已实现 | LaTeX 公式多，已做公式保护 |
@@ -97,16 +97,29 @@ python -m oj_crawler fetch --site all --limit 2 --out data
 
 `--limit` 的语义是「本次最多处理多少题」：已存在的题计入 `skipped`、不占 limit，所以多跑几次就是断点续抓。
 
+`--order latest`（默认）对各站点的含义：
+
+| 站点 | latest 排序依据 | 备注 |
+|---|---|---|
+| codeforces | contestId 倒序，同场 A→… 正序 | 最新比赛优先 |
+| atcoder | 比赛开始时间（kenkoooo `start_epoch_second`）倒序 | 最新 ABC/AWC/ARC 优先 |
+| luogu | 题号倒序（P18482 起的最新题优先） | 页数从最后一页往前翻 |
+| cses | 题号倒序 | 新题号大 |
+| hdu | 卷号倒序（最新 vol 优先） | 卷号从页面分页链接发现 |
+| poj | 卷号倒序 | POJ 限流严格，默认 4 秒/请求 |
+| uoj | 页码倒序（总页数自动发现） | 最新比赛/UOJ Challenge 优先 |
+| kattis | 无时间字段，等同默认字母序分页 | — |
+
 ### 5. 校验与人工抽检
 
 ```bash
-# 校验全部：题量、空题面、标题为空、无样例、$ / $$ 平衡、\begin{...}/\end{...} 配对、乱码、公式占位符残留
+# 校验全部：输出硬错误 / 警告分布，并写 data/validate_report.json
 python -m oj_crawler validate --out data
 
 # 每站随机抽 3 题复制到 data/_sample/ 供人工比对
 python -m oj_crawler validate --out data --sample 3
 
-# 有问题就以非 0 退出（适合当门禁）；--min-per-site 要求每站题量下限
+# 有硬错误就以非 0 退出（--strict）；--strict-warnings 警告也失败；--min-per-site 要求每站题量下限
 python -m oj_crawler validate --out data --strict --min-per-site 300
 
 # 只校验单站
@@ -115,6 +128,15 @@ python -m oj_crawler validate --out data --site luogu --sample 2
 # 合并多份产物后重建索引
 python -m oj_crawler reindex --out data
 ```
+
+校验分两档（`oj_crawler/validate.py`）：
+
+| 级别 | 检查项 |
+|---|---|
+| 硬错误（`--strict` 失败） | 空题面、题面过短(<40 字符)、标题为空、缺少 url、疑似乱码、公式占位符残留 |
+| 警告（默认报告，`--strict-warnings` 才失败） | 无样例、`$` 数量为奇数、`\begin{}`/`\end{}` 环境未闭合、疑似 `\xNN` 转义残留 |
+
+抓取侧另有保护：**空题面不落盘**（按失败计），单站连续失败 8 次自动中止，避免把限流页当数据保存。
 
 ### 6. 大规模抓取（GitHub Actions）
 

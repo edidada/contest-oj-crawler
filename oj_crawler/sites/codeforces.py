@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Iterator, Optional
 
 from bs4 import BeautifulSoup
@@ -55,10 +56,18 @@ class CodeforcesAdapter(SiteAdapter):
             yield r
 
     def fetch_problem(self, ref: dict) -> Problem:
-        resp = self.get(ref["url"])
-        soup = BeautifulSoup(decode_html(resp), "lxml")
-        node = soup.select_one("div.problem-statement")
-        html = str(node) if node else ""
+        node = None
+        soup = None
+        for attempt in range(3):
+            resp = self.get(ref["url"])
+            soup = BeautifulSoup(decode_html(resp), "lxml")
+            node = soup.select_one("div.problem-statement")
+            if node is not None:
+                break
+            time.sleep(2 + 2 * attempt)  # 被限流/返回错误页时退避重试
+        if node is None:
+            raise RuntimeError("未找到 div.problem-statement（可能被限流或页面改版）")
+        html = str(node)
 
         samples = []
         for sample in soup.select("div.sample-test"):
@@ -66,6 +75,16 @@ class CodeforcesAdapter(SiteAdapter):
             outs = [pre.get_text("\n").strip() for pre in sample.select("div.output pre")]
             for a, b in zip(ins, outs):
                 samples.append({"input": a, "output": b})
+            # 交互题：sample-test 里是 interaction-log，没有 input/output 对
+            for log_node in sample.select("div.interaction-log pre"):
+                text = (log_node.get("data-content") or log_node.get_text("\n")).strip("\n ")
+                if text:
+                    samples.append({"kind": "interaction", "input": "", "output": text})
+        if not samples:
+            for log_node in soup.select("div.interaction-log pre"):
+                text = (log_node.get("data-content") or log_node.get_text("\n")).strip("\n ")
+                if text:
+                    samples.append({"kind": "interaction", "input": "", "output": text})
 
         tl = ml = ""
         tl_node = soup.select_one("div.time-limit")

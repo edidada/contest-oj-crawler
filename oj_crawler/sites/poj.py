@@ -21,7 +21,7 @@ class PojAdapter(SiteAdapter):
     name = "poj"
     display_name = "POJ 北大 OJ"
     homepage = "http://poj.org/"
-    delay = 2.0
+    delay = 4.0  # POJ 老站限流严格，放慢请求
 
     def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
         seen = set()
@@ -92,6 +92,8 @@ class PojAdapter(SiteAdapter):
                 stmt_parts.append(f"<h3>{heading}</h3>{node}")
 
         html = "".join(stmt_parts)
+        if not html:
+            raise RuntimeError("未解析到题面分节（POJ 限流或页面异常）")
         text = soup.get_text(" ", strip=True)
         time_limit = memory_limit = ""
         m = re.search(r"Time Limit:\s*(\d+MS)", text)

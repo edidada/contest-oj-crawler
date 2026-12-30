@@ -1,4 +1,10 @@
-"""抽检校验：题量、空题面、标题、公式定界符、LaTeX 环境、乱码、样例覆盖。"""
+"""抽检校验：区分硬错误（数据不可用）与警告（需人工看一眼）。
+
+硬错误（`--strict` 时返回非 0）：
+- 空题面、题面过短(<40 字符)、标题为空、缺少 url、疑似乱码、公式占位符残留
+警告（默认只报告，可加 `--strict-warnings` 升级为失败）：
+- 无样例、$ 定界符数量为奇数、LaTeX 环境未闭合、疑似 \\xNN 转义残留
+"""
 
 from __future__ import annotations
 
@@ -10,41 +16,57 @@ from typing import List, Optional
 
 _MOJIBAKE_RE = re.compile(r"(Ã.|â€|ï¿½|\ufffd)")
 _PLACEHOLDER_RE = re.compile(r"ZZMATHPLACEHOLDER\d+ZZ")
+_HEX_ESCAPE_RE = re.compile(r"\\x[0-9a-fA-F]{2}")
+_LATEX_ENVS = ("equation", "align", "aligned", "cases", "matrix", "pmatrix", "bmatrix")
 
 
-def _check_one(data: dict) -> List[str]:
-    issues: List[str] = []
+def _text_of(data: dict) -> str:
+    return data.get("statement_markdown") or data.get("statement_html") or ""
+
+
+def _check_errors(data: dict) -> List[str]:
+    """硬错误：数据本身不可用。"""
+    errors: List[str] = []
     md = data.get("statement_markdown") or ""
     html = data.get("statement_html") or ""
     if not md and not html:
-        issues.append("空题面")
-        return issues
+        return ["空题面"]
     text = md or html
     if len(text) < 40:
-        issues.append(f"题面过短({len(text)}字符)")
+        errors.append(f"题面过短({len(text)}字符)")
     if not (data.get("title") or "").strip():
-        issues.append("标题为空")
+        errors.append("标题为空")
     if not data.get("url"):
-        issues.append("缺少 url")
-    if not data.get("samples"):
-        issues.append("无样例")
+        errors.append("缺少 url")
     if _MOJIBAKE_RE.search(text):
-        issues.append("疑似乱码")
+        errors.append("疑似乱码")
     if _PLACEHOLDER_RE.search(text):
-        issues.append("公式占位符残留")
-    # 公式定界符平衡：去掉 $$ 后再数 $，应为偶数
-    t = text.replace("$$", "")
-    if t.count("$") % 2 != 0:
-        issues.append("$ 定界符不成对")
-    if text.count("$$") % 2 != 0:
-        issues.append("$$ 定界符不成对")
-    for env in ("equation", "align", "aligned", "cases", "matrix", "pmatrix", "bmatrix"):
+        errors.append("公式占位符残留")
+    return errors
+
+
+def _check_warnings(data: dict) -> List[str]:
+    """警告：不一定错（交互题无样例、代码块里有 $ 等），但值得人工确认。"""
+    warnings: List[str] = []
+    text = _text_of(data)
+    if not text:
+        return warnings
+    if not data.get("samples"):
+        warnings.append("无样例")
+    total_dollar = text.count("$")
+    if total_dollar % 2 != 0:
+        warnings.append("$ 定界符数量为奇数")
+    for env in _LATEX_ENVS:
         if text.count(f"\\begin{{{env}}}") != text.count(f"\\end{{{env}}}"):
-            issues.append(f"{env} 环境未闭合")
-    # 转义残留
-    if "\\x" in text and "\\times" not in text:
-        issues.append("存在可疑转义残留")
-    return issues
+            warnings.append(f"{env} 环境未闭合")
+    if _HEX_ESCAPE_RE.search(text):
+        warnings.append("疑似 \\xNN 转义残留")
+    return warnings
+
+
+def _check_one(data: dict) -> List[str]:
+    """兼容旧接口：返回硬错误列表。"""
+    return _check_errors(data)
 
 
 def validate_dir(outdir: Path, site: Optional[str] = None, sample: int = 0) -> dict:
@@ -53,17 +75,26 @@ def validate_dir(outdir: Path, site: Optional[str] = None, sample: int = 0) -> d
     sites = sorted([p.name for p in outdir.iterdir() if p.is_dir()]) if outdir.exists() else []
     if site:
         sites = [s for s in sites if s == site]
-    report = {"total": 0, "ok": 0, "with_issues": 0, "sites": {}, "issue_counts": {}}
+    report = {
+        "total": 0,
+        "ok": 0,
+        "with_issues": 0,
+        "with_warnings": 0,
+        "sites": {},
+        "issue_counts": {},
+        "warning_counts": {},
+    }
     for s in sites:
         files = sorted((outdir / s).glob("*.json"))
         site_report = {
             "total": len(files),
             "ok": 0,
             "with_issues": 0,
+            "with_warnings": 0,
             "with_samples": 0,
             "avg_chars": 0,
-            "ids": [],
             "issues": [],
+            "warnings": [],
         }
         total_chars = 0
         for f in files:
@@ -73,24 +104,30 @@ def validate_dir(outdir: Path, site: Optional[str] = None, sample: int = 0) -> d
                 site_report["with_issues"] += 1
                 site_report["issues"].append({"file": f.name, "issues": [f"JSON 解析失败: {exc}"]})
                 continue
-            site_report["ids"].append(str(data.get("problem_id", f.stem)))
-            text = data.get("statement_markdown") or data.get("statement_html") or ""
+            text = _text_of(data)
             total_chars += len(text)
             if data.get("samples"):
                 site_report["with_samples"] += 1
-            issues = _check_one(data)
-            if issues:
+            errors = _check_errors(data)
+            warnings = _check_warnings(data)
+            if errors:
                 site_report["with_issues"] += 1
-                site_report["issues"].append({"file": f.name, "issues": issues})
-                for it in issues:
+                site_report["issues"].append({"file": f.name, "issues": errors})
+                for it in errors:
                     report["issue_counts"][it] = report["issue_counts"].get(it, 0) + 1
-            else:
+            if warnings:
+                site_report["with_warnings"] += 1
+                site_report["warnings"].append({"file": f.name, "issues": warnings})
+                for it in warnings:
+                    report["warning_counts"][it] = report["warning_counts"].get(it, 0) + 1
+            if not errors:
                 site_report["ok"] += 1
         site_report["avg_chars"] = round(total_chars / len(files)) if files else 0
         report["sites"][s] = site_report
         report["total"] += site_report["total"]
         report["ok"] += site_report["ok"]
         report["with_issues"] += site_report["with_issues"]
+        report["with_warnings"] += site_report["with_warnings"]
 
         if sample:
             files_pool = files

@@ -62,29 +62,38 @@ def cmd_fetch(args) -> int:
 def cmd_validate(args) -> int:
     outdir = Path(args.out)
     report = validate_dir(outdir, site=args.site, sample=args.sample)
-    print(f"{'站点':<12}{'题量':>6}{'通过':>6}{'有问题':>7}{'含样例':>7}{'均题面字符':>10}")
+    print(f"{'站点':<12}{'题量':>6}{'硬错误':>7}{'警告':>6}{'含样例':>7}{'均题面字符':>10}")
     for s, r in report["sites"].items():
-        print(f"{s:<12}{r['total']:>6}{r['ok']:>6}{r['with_issues']:>7}{r['with_samples']:>7}{r['avg_chars']:>10}")
-    print(f"合计: {report['total']} 题，通过 {report['ok']}，有问题 {report['with_issues']}")
+        print(f"{s:<12}{r['total']:>6}{r['with_issues']:>7}{r['with_warnings']:>6}{r['with_samples']:>7}{r['avg_chars']:>10}")
+    print(f"合计: {report['total']} 题，硬错误 {report['with_issues']} 题，警告 {report['with_warnings']} 题")
     if report["issue_counts"]:
-        print("问题分布:", json.dumps(report["issue_counts"], ensure_ascii=False))
+        print("硬错误分布:", json.dumps(report["issue_counts"], ensure_ascii=False))
         for s, r in report["sites"].items():
             for it in r["issues"][:10]:
-                print(f"  [{s}] {it['file']}: {'; '.join(it['issues'])}")
+                print(f"  [错误][{s}] {it['file']}: {'; '.join(it['issues'])}")
+    if report["warning_counts"]:
+        print("警告分布:", json.dumps(report["warning_counts"], ensure_ascii=False))
+        for s, r in report["sites"].items():
+            for it in r["warnings"][:5]:
+                print(f"  [警告][{s}] {it['file']}: {'; '.join(it['issues'])}")
     # 落盘一份报告（去掉 ids 明细，便于归档）
     slim = {
         "total": report["total"],
         "ok": report["ok"],
         "with_issues": report["with_issues"],
+        "with_warnings": report["with_warnings"],
         "issue_counts": report["issue_counts"],
+        "warning_counts": report["warning_counts"],
         "sites": {
             s: {
                 "total": r["total"],
                 "ok": r["ok"],
                 "with_issues": r["with_issues"],
+                "with_warnings": r["with_warnings"],
                 "with_samples": r["with_samples"],
                 "avg_chars": r["avg_chars"],
                 "issues": r["issues"][:50],
+                "warnings": r["warnings"][:50],
             }
             for s, r in report["sites"].items()
         },
@@ -105,6 +114,8 @@ def cmd_validate(args) -> int:
             print(f"题量不足 {args.min_per_site}:", json.dumps(short, ensure_ascii=False), file=sys.stderr)
             failed = True
     if args.strict and report["with_issues"] > 0:
+        failed = True
+    if getattr(args, "strict_warnings", False) and report["with_warnings"] > 0:
         failed = True
     return 1 if failed else 0
 
@@ -169,7 +180,8 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--site", default=None)
     v.add_argument("--sample", type=int, default=0, help="每站随机抽取 N 题复制到 _sample 目录供人工抽检")
     v.add_argument("--min-per-site", type=int, default=0, help="要求每个站点至少 N 题，不足则返回非 0")
-    v.add_argument("--strict", action="store_true", help="有问题时返回非 0")
+    v.add_argument("--strict", action="store_true", help="有硬错误时返回非 0")
+    v.add_argument("--strict-warnings", action="store_true", help="有警告时也返回非 0")
     v.set_defaults(func=cmd_validate)
 
     rx = sub.add_parser("reindex", help="从各站点 json 重建 index.jsonl")

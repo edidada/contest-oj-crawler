@@ -31,15 +31,18 @@
 
 ## 三、通用质量校验（`oj_crawler/validate.py`）
 
-| 检查项 | 规则 |
-|---|---|
-| 空题面 | `statement_markdown` 和 `statement_html` 都为空 → 记问题 |
-| 题面过短 | 有效文本 < 60 字符 → 记问题 |
-| 疑似乱码 | 出现 `Ã.`、`â€`、`ï¿½`、替换符 `\ufffd` → 记问题 |
-| `$` 定界符 | 去掉 `$$` 后统计 `$`，奇数 → 不成对 |
-| `$$` 定界符 | `$$` 出现次数为奇数 → 不成对 |
-| LaTeX 环境闭合 | `\begin{env}` 与 `\end{env}` 数量不一致 → 记问题（env: equation / align / aligned / cases / matrix） |
-| 转义残留 | 出现 `\x` 且不含 `\times` → 可疑残留 |
+| 级别 | 检查项 | 规则 |
+|---|---|---|
+| 硬错误 | 空题面 | `statement_markdown` 和 `statement_html` 都为空 |
+| 硬错误 | 题面过短 | 有效文本 < 40 字符 |
+| 硬错误 | 标题为空 | `title` 为空 |
+| 硬错误 | 缺少 url | `url` 为空 |
+| 硬错误 | 疑似乱码 | 出现 `Ã.`、`â€`、`ï¿½`、替换符 `\ufffd` |
+| 硬错误 | 公式占位符残留 | 出现 `ZZMATHPLACEHOLDER<N>ZZ` |
+| 警告 | 无样例 | `samples` 为空（交互题/输出题可能确实没有） |
+| 警告 | `$` 数量为奇数 | 可能公式定界符残缺，也可能是代码块里的 `$` |
+| 警告 | LaTeX 环境未闭合 | `\begin{env}` 与 `\end{env}` 不一致（env: equation / align / aligned / cases / matrix / pmatrix / bmatrix） |
+| 警告 | 疑似 `\xNN` 转义残留 | 匹配 `\\x[0-9a-fA-F]{2}` |
 
 ## 四、已知风险与应对
 
