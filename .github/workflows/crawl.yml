@@ -77,7 +77,7 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Crawl poj volume ${{ matrix.volume }} part ${{ matrix.part }}
-        run: python -m oj_crawler fetch --site poj --limit 34 --skip ${{ matrix.part * 34 }} --order ${{ inputs.order }} --out data
+        run: python -m oj_crawler fetch --site poj --limit 34 --skip $(( ${{ matrix.part }} * 34 )) --order ${{ inputs.order }} --out data
         timeout-minutes: 25
 
       - name: Upload poj data
