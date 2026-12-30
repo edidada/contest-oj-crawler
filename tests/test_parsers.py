@@ -108,3 +108,51 @@ def test_poj_volume_refs_sorted_latest_first():
     assert [r["id"] for r in latest] == ["4002", "4001", "4000"]
     default = PojAdapter(order="default")._volume_refs(soup)
     assert [r["id"] for r in default] == ["4000", "4002", "4001"]
+
+
+class _FakeResp:
+    def __init__(self, html: str):
+        self.content = html.encode("utf-8")
+        self.headers = {"Content-Type": "text/html; charset=utf-8"}
+
+
+def _poj_page(body: str) -> str:
+    return (
+        "<html><head><title>4053 -- World of Goo</title></head><body>"
+        '<p class="pst">Description</p>' + body +
+        '<p class="pst">Input</p><div class="ptx" lang="en-US"></div>'
+        '<p class="pst">Output</p><div class="ptx" lang="en-US"></div>'
+        '<p class="pst">Source</p><div class="ptx" lang="en-US"></div>'
+        "</body></html>"
+    )
+
+
+def test_poj_blank_statement_and_pdf_only_are_skipped():
+    import pytest
+
+    from oj_crawler.base import SkipProblem
+
+    ref = {"id": "4053", "title": "World of Goo", "url": "http://poj.org/problem?id=4053"}
+    blank = PojAdapter()
+    blank.get = lambda url, **kw: _FakeResp(_poj_page('<div class="ptx" lang="en-US"></div>'))
+    with pytest.raises(SkipProblem):
+        blank.fetch_problem(ref)
+
+    pdf_only = PojAdapter()
+    pdf_only.get = lambda url, **kw: _FakeResp(
+        _poj_page('<div class="ptx" lang="en-US"><a href="/images/20111210problems.pdf">Download Problems</a></div>')
+    )
+    with pytest.raises(SkipProblem) as exc:
+        pdf_only.fetch_problem(ref)
+    assert "PDF" in str(exc.value)
+
+
+def test_poj_real_statement_parsed():
+    page = _poj_page('<div class="ptx" lang="en-US">Given $n$ points, output the minimum spanning tree weight modulo 1e9+7.</div>')
+    page = page.replace('</body>', '<p class="pst">Sample Input</p><pre class="sio">1 2\n</pre><p class="pst">Sample Output</p><pre class="sio">3\n</pre></body>')
+    ad = PojAdapter()
+    ad.get = lambda url, **kw: _FakeResp(page)
+    p = ad.fetch_problem({"id": "4053", "title": "World of Goo", "url": "http://poj.org/problem?id=4053"})
+    assert p.title == "World of Goo"
+    assert "minimum spanning tree" in p.statement_markdown
+    assert p.samples == [{"input": "1 2", "output": "3"}]

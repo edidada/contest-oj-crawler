@@ -103,6 +103,7 @@ class PojAdapter(SiteAdapter):
         )
 
         stmt_parts = []
+        body_chunks = []
         samples = []
         cur: dict = {}
         for heading, node in sections:
@@ -114,13 +115,15 @@ class PojAdapter(SiteAdapter):
                 samples.append(cur)
                 cur = {}
             else:
+                body_chunks.append(node.get_text(" "))
                 stmt_parts.append(f"<h3>{heading}</h3>{node}")
 
         html = "".join(stmt_parts)
         if not html:
             raise RuntimeError("未解析到题面分节（POJ 限流或页面异常）")
         # 分节标题在、正文却是空的：站点本身没录题面（或只挂了一个 PDF 链接），不是抓取失败
-        body_text = re.sub(r"\s+", "", BeautifulSoup(html, "lxml").get_text(" "))
+        # 注意只统计正文节点文本，不能把 Description/Input/Output 这些分节标题算进去
+        body_text = re.sub(r"\s+", "", "".join(body_chunks))
         if len(body_text) < 20:
             m = re.search(r'href="([^"]+\.pdf)"', html, re.I)
             if m:
