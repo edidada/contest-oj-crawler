@@ -20,6 +20,10 @@ DEFAULT_HEADERS = {
 }
 
 
+class SkipProblem(Exception):
+    """题目在源站没有可用题面（如仅挂 PDF 链接、分节为空），跳过且不计为抓取失败。"""
+
+
 @dataclass
 class Problem:
     """统一的题目数据结构。"""

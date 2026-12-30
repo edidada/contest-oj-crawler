@@ -91,6 +91,32 @@ def html_to_markdown(html: str) -> str:
     return normalize_latex(text)
 
 
+def pdf_to_markdown(content: bytes) -> str:
+    """从 PDF 字节提取题面文本（Codeforces 少数题目直接以 PDF 提供题面）。
+
+    只做纯文本提取：去掉多余空白、合并多余空行；公式在 PDF 里本身就是排版后的字符，
+    提取结果按原顺序保留。失败时抛 RuntimeError，由上层决定重试或跳过。
+    """
+    import io
+
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:  # pragma: no cover - 依赖在 pyproject 中声明
+        raise RuntimeError(f"缺少 pypdf，无法解析 PDF 题面: {exc}") from exc
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        pages = [(page.extract_text() or "") for page in reader.pages]
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"PDF 题面解析失败: {exc}") from exc
+    text = "\n".join(pages).replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text.split("\n")]
+    out: List[str] = []
+    for ln in lines:
+        if ln or (out and out[-1]):
+            out.append(ln)
+    return normalize_latex("\n".join(out))
+
+
 def extract_pre_pairs(node) -> List[dict]:
     """把容器内连续的 <pre> 两两配对成样例（input / output）。"""
     if node is None:

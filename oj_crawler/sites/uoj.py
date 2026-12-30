@@ -2,7 +2,7 @@
 
 实测结构：
 - 列表页链接是绝对地址 `https://uoj.ac/problem/1`
-- 题面：`article.uoj-article`，样例以 `<h4>input</h4><pre>...</pre>` / `<h4>output</h4><pre>...</pre>`
+- 题面：`article.uoj-article`，样例为 `<h4>输入 #1</h4><pre>...</pre>` / `<h4>输出 #1</h4><pre>...</pre>`（老题用英文 `input` / `output`）
 - 标题：`h1.page-header`，形如 `#1. A + B Problem`
 """
 
@@ -15,6 +15,40 @@ from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
 from ..utils import decode_html, html_to_markdown, max_int_from_links
+
+
+_SAMPLE_LABEL_RE = re.compile(r"^(input|输入|output|输出)(\s*#?\s*\d+)?$", re.I)
+
+
+def _parse_samples(node) -> list[dict]:
+    """从 `article.uoj-article` 中按 `<h4>输入 #k</h4><pre>` 配对样例。
+
+    新版 UOJ 用中文标题（`输入 #1` / `输出 #1`），老题用英文（`input` / `output`），两种都认。
+    """
+    samples: list[dict] = []
+    cur: dict = {}
+    for h4 in node.find_all("h4"):
+        label = h4.get_text(" ", strip=True)
+        m = _SAMPLE_LABEL_RE.match(label)
+        if not m:
+            continue
+        pre = h4.find_next("pre")
+        if pre is None:
+            continue
+        kind = "in" if m.group(1).lower() in ("input", "输入") else "out"
+        val = pre.get_text("\n").strip("\n ")
+        if kind == "in":
+            if cur.get("input") is not None and cur.get("output") is not None:
+                samples.append(cur)
+            cur = {"input": val}
+        else:
+            cur["output"] = val
+            if "input" in cur:
+                samples.append(cur)
+                cur = {}
+    if cur.get("input") is not None and cur.get("output") is not None:
+        samples.append(cur)
+    return samples
 
 
 class UojAdapter(SiteAdapter):
@@ -66,26 +100,7 @@ class UojAdapter(SiteAdapter):
         node = soup.select_one("article.uoj-article") or soup.select_one("div.uoj-content")
         html = str(node) if node else ""
 
-        samples = []
-        cur: dict = {}
-        if node is not None:
-            for h4 in node.find_all("h4"):
-                label = h4.get_text(" ", strip=True).lower()
-                pre = h4.find_next("pre")
-                if pre is None:
-                    continue
-                val = pre.get_text("\n").strip("\n ")
-                if label.startswith("input"):
-                    if cur.get("input") is not None and cur.get("output") is not None:
-                        samples.append(cur)
-                    cur = {"input": val}
-                elif label.startswith("output"):
-                    cur["output"] = val
-                    if "input" in cur:
-                        samples.append(cur)
-                        cur = {}
-        if cur.get("input") is not None and cur.get("output") is not None:
-            samples.append(cur)
+        samples = _parse_samples(node) if node is not None else []
 
         title_node = soup.select_one("h1.page-header") or soup.select_one("h1")
         title = title_node.get_text(" ", strip=True) if title_node else ref.get("title", "")

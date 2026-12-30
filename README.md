@@ -38,8 +38,8 @@ contest-oj-crawler/
 | luogu | 洛谷 | SSR 内嵌 JSON | ✅ 已实现 | 解析 `lentille-context` 数据块；匿名可用，Cookie 仅作兜底 |
 | atcoder | AtCoder | 资源 + 网页 | ✅ 已实现 | 题表用 kenkoooo `problems.json` |
 | cses | CSES Problem Set | 静态页 | ✅ 已实现 | 结构简单 |
-| kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页爬；无时间序，latest 等同默认顺序 |
-| poj | POJ 北大 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
+| kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页（`?page=1..`，1 基）；无时间序，latest 等同默认顺序 |
+| poj | POJ 北大 OJ | 静态页 | ✅ 已实现 | GBK 自动识别；单 IP 约 50 请求限流 → 工作流按「卷 × 分段」并行；站点只挂 PDF/空白的题跳过（计入 `unsupported`） |
 | hdu | HDU 杭电 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
 | uoj | UOJ | 静态页 | ✅ 已实现 | LaTeX 公式多，已做公式保护 |
 | acwing | AcWing | 动态页 | ⏳ 待适配 | 富文本 + 登录态，需 Playwright |
@@ -87,6 +87,9 @@ python -m oj_crawler fetch --site poj --limit 10 --delay 3 --out data
 
 # 已抓过的题跳过；--force 强制重抓
 python -m oj_crawler fetch --site poj --limit 10 --out data --force
+
+# 切片并行（POJ 绕开单 IP 限流用）：只抓第 31 卷、跳过卷内前 34 题、再抓 34 题
+# PowerShell: $env:OJ_POJ_VOLUME="31"; python -m oj_crawler fetch --site poj --skip 34 --limit 34 --out data
 ```
 
 ### 4. 抓取全部已实现站点
@@ -101,12 +104,12 @@ python -m oj_crawler fetch --site all --limit 2 --out data
 
 | 站点 | latest 排序依据 | 备注 |
 |---|---|---|
-| codeforces | contestId 倒序，同场 A→… 正序 | 最新比赛优先 |
+| codeforces | contestId 倒序，同场 A→… 正序 | 最新比赛优先；极少数题面为 PDF 的题（如 2296E/I/L）直接解析 PDF 文本 |
 | atcoder | 比赛开始时间（kenkoooo `start_epoch_second`）倒序 | 最新 ABC/AWC/ARC 优先 |
 | luogu | 题号倒序（P18482 起的最新题优先） | 页数从最后一页往前翻 |
 | cses | 题号倒序 | 新题号大 |
 | hdu | 卷号倒序（最新 vol 优先） | 卷号从页面分页链接发现 |
-| poj | 卷号倒序 | POJ 限流严格，默认 4 秒/请求 |
+| poj | 卷号倒序（卷内题号倒序，最新卷 31 最先） | POJ 单 IP 约 50 请求后限流：`OJ_POJ_VOLUME=<卷号>` 只抓一卷，`--skip/--limit` 卷内切片并行；默认 4 秒/请求 |
 | uoj | 页码倒序（总页数自动发现） | 最新比赛/UOJ Challenge 优先 |
 | kattis | 无时间字段，等同默认字母序分页 | — |
 
@@ -133,10 +136,10 @@ python -m oj_crawler reindex --out data
 
 | 级别 | 检查项 |
 |---|---|
-| 硬错误（`--strict` 失败） | 空题面、题面过短(<40 字符)、标题为空、缺少 url、疑似乱码、公式占位符残留 |
+| 硬错误（`--strict` 失败） | 空题面、题面过短(<40 字符)、题面无正文（去标题后正文<20 字：空分节 / 只有 PDF 链接）、标题为空、缺少 url、疑似乱码、公式占位符残留 |
 | 警告（默认报告，`--strict-warnings` 才失败） | 无样例、`$` 数量为奇数、`\begin{}`/`\end{}` 环境未闭合、疑似 `\xNN` 转义残留 |
 
-抓取侧另有保护：**空题面不落盘**（按失败计），单站连续失败 8 次自动中止，避免把限流页当数据保存。
+抓取侧另有保护：**空题面不落盘**（按失败计），单站连续失败 8 次自动中止，避免把限流页当数据保存；源站本身没有题面正文的题（POJ 只挂 PDF 链接/分节为空）抛 `SkipProblem`，计入 `unsupported` 不算失败、不触发中止。
 
 ### 6. 大规模抓取（GitHub Actions）
 
@@ -146,7 +149,9 @@ python -m oj_crawler reindex --out data
 gh workflow run crawl.yml --repo edidada/contest-oj-crawler -f limit=300 -f order=latest
 ```
 
-每个站点一个 job（`timeout 120min`）→ 抓取 → 单站校验 → 上传产物；最后由 `summary` job 合并全部产物、重建 `index.jsonl`、做全量严格校验（`--strict --min-per-site <limit>`，任一题有问题或题量不足即失败）并上传 `data-all` 产物。
+每个站点一个 job（`timeout 120min`）→ 抓取 → 单站校验 → 上传产物；
+POJ 另走 `crawl-poj` 矩阵：`volume ∈ [31..22]` × `part ∈ [0,1,2]`（每段 34/34/32 题，job 内 `OJ_POJ_VOLUME=<卷> fetch --skip part*34 --limit 34`），因为 POJ 单 IP 约 50 个请求后就会返回空题面；
+最后由 `summary` job 合并全部产物、重建 `index.jsonl`、做全量严格校验（`--strict --min-per-site <limit>`，任一题有问题或题量不足即失败）并上传 `data-all` 产物。
 
 ### 7. 作为库调用
 

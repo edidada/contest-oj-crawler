@@ -42,8 +42,9 @@ class KattisAdapter(SiteAdapter):
 
     def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
         seen = set()
-        page = 0
-        while page < 200:
+        # 分页按钮形如 data-page="2" data-page-param="page"，页码从 1 开始；?page=1 就是第 1 页（?page=0 与不传等价）
+        page = 1
+        while page <= 200:
             refs = self._parse_page(page)
             fresh = 0
             for r in refs:

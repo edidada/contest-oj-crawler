@@ -1,7 +1,8 @@
 """抽检校验：区分硬错误（数据不可用）与警告（需人工看一眼）。
 
 硬错误（`--strict` 时返回非 0）：
-- 空题面、题面过短(<40 字符)、标题为空、缺少 url、疑似乱码、公式占位符残留
+- 空题面、题面过短(<40 字符)、题面无正文（只剩分节标题 / 只有 PDF 链接 / 空白，去标题后正文<20 字）、
+  标题为空、缺少 url、疑似乱码、公式占位符残留
 警告（默认只报告，可加 `--strict-warnings` 升级为失败）：
 - 无样例、$ 定界符数量为奇数、LaTeX 环境未闭合、疑似 \\xNN 转义残留
 """
@@ -18,22 +19,42 @@ _MOJIBAKE_RE = re.compile(r"(Ã.|â€|ï¿½|\ufffd)")
 _PLACEHOLDER_RE = re.compile(r"ZZMATHPLACEHOLDER\d+ZZ")
 _HEX_ESCAPE_RE = re.compile(r"\\x[0-9a-fA-F]{2}")
 _LATEX_ENVS = ("equation", "align", "aligned", "cases", "matrix", "pmatrix", "bmatrix")
+_HEADING_LINE_RE = re.compile(r"^\s{0,3}#{1,6}\s.*$", re.M)
+_MD_LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
+_PDF_LINK_RE = re.compile(r"\]\([^)]*\.pdf[^)]*\)", re.I)
 
 
 def _text_of(data: dict) -> str:
     return data.get("statement_markdown") or data.get("statement_html") or ""
 
 
+def _body_chars(md: str) -> int:
+    """去掉标题行、链接地址、空白和标点后剩下的正文字符数（字母/数字/汉字）。"""
+    s = _HEADING_LINE_RE.sub("", md)
+    s = _MD_LINK_RE.sub(r"\1", s)
+    return len(re.sub(r"[\s\W_]+", "", s))
+
+
 def _check_errors(data: dict) -> List[str]:
     """硬错误：数据本身不可用。"""
     errors: List[str] = []
-    md = data.get("statement_markdown") or ""
-    html = data.get("statement_html") or ""
-    if not md and not html:
+    md = (data.get("statement_markdown") or "").strip()
+    html = (data.get("statement_html") or "").strip()
+    if not md and html:
+        from .utils import html_to_markdown
+
+        md = html_to_markdown(html).strip()
+    if not md:
         return ["空题面"]
-    text = md or html
+    text = md
     if len(text) < 40:
         errors.append(f"题面过短({len(text)}字符)")
+    body = _body_chars(text)
+    if body < 20:
+        if _PDF_LINK_RE.search(text):
+            errors.append("题面仅含 PDF 链接(无正文)")
+        else:
+            errors.append(f"题面无正文(仅 {body} 字)")
     if not (data.get("title") or "").strip():
         errors.append("标题为空")
     if not data.get("url"):

@@ -4,17 +4,27 @@
 - 标题：`<title>1001 -- Exponentiation</title>`
 - 题面分节：`<p class="pst">Description</p>` + `<div class="ptx">...</div>`（Input/Output/Hint 同理）
 - 样例：`<p class="pst">Sample Input</p><pre class="sio">...</pre>`，输出同样是 `pre.sio`
+- 部分 ICPC 题（4000-4048 区间大量存在）站点本身只挂了一个 PDF 链接或正文为空，这类题抛 SkipProblem 不落盘
+
+限流：POJ 单 IP 大约 45-50 个请求后就会被封（页面仍返回 200 但题面为空），
+因此 crawl 工作流把 POJ 拆成「卷 × 分段」的多个并行 job，每个 job 只发 ~35 个请求；
+单卷过滤用环境变量 OJ_POJ_VOLUME=<卷号>，卷内切分用 `fetch --skip N --limit M`。
 """
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Iterator, Optional
 
 from bs4 import BeautifulSoup
 
-from ..base import Problem, SiteAdapter
+from ..base import Problem, SiteAdapter, SkipProblem
 from ..utils import decode_html, extract_sections, html_to_markdown, max_int_from_links
+
+# 一个卷的题目列表页有 100 题，按 34/34/32 切成 3 段，每段 1 次列表页 + ≤34 次题面页
+VOLUME_PARTS = 3
+PART_SIZE = 34
 
 
 class PojAdapter(SiteAdapter):
@@ -23,39 +33,54 @@ class PojAdapter(SiteAdapter):
     homepage = "http://poj.org/"
     delay = 4.0  # POJ 老站限流严格，放慢请求
 
-    def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
+    def _volume_refs(self, soup) -> list[dict]:
+        refs = []
         seen = set()
-        resp = self.get("http://poj.org/problemlist?volume=1")
-        soup1 = BeautifulSoup(decode_html(resp), "lxml")
-        max_vol = max_int_from_links(soup1, r"volume=(\d+)")
-        if max_vol >= 1:
-            volumes = list(range(max_vol, 0, -1)) if self.order == "latest" else list(range(1, max_vol + 1))
-        else:
-            volumes = list(range(30, 0, -1)) if self.order == "latest" else list(range(1, 31))
-        for volume in volumes:
-            if volume == 1:
-                soup = soup1
-            else:
-                r2 = self.get(f"http://poj.org/problemlist?volume={volume}")
-                soup = BeautifulSoup(decode_html(r2), "lxml")
-            fresh = 0
-            for a in soup.select('a[href*="problem?id="]'):
-                href = a.get("href", "")
-                m = re.search(r"id=(\d+)", href)
-                if not m:
-                    continue
-                pid = m.group(1)
-                if pid in seen:
-                    continue
-                seen.add(pid)
-                fresh += 1
-                yield {
+        for a in soup.select('a[href*="problem?id="]'):
+            href = a.get("href", "")
+            m = re.search(r"id=(\d+)", href)
+            if not m:
+                continue
+            pid = m.group(1)
+            if pid in seen:
+                continue
+            seen.add(pid)
+            refs.append(
+                {
                     "id": pid,
                     "title": a.get_text(" ", strip=True),
                     "url": f"http://poj.org/problem?id={pid}",
                 }
-            if fresh == 0 and max_vol == 0 and volume > 1:
-                break
+            )
+        if self.order == "latest":
+            refs.sort(key=lambda r: int(r["id"]), reverse=True)
+        return refs
+
+    def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
+        seen = set()
+        env_vol = os.environ.get("OJ_POJ_VOLUME", "").strip()
+        soup1 = None
+        if env_vol.isdigit():
+            volumes = [int(env_vol)]
+        else:
+            resp = self.get("http://poj.org/problemlist?volume=1")
+            soup1 = BeautifulSoup(decode_html(resp), "lxml")
+            max_vol = max_int_from_links(soup1, r"volume=(\d+)")
+            if max_vol >= 1:
+                volumes = list(range(max_vol, 0, -1)) if self.order == "latest" else list(range(1, max_vol + 1))
+            else:
+                volumes = list(range(30, 0, -1)) if self.order == "latest" else list(range(1, 31))
+        for volume in volumes:
+            if volume == 1 and soup1 is not None:
+                soup = soup1
+            else:
+                r2 = self.get(f"http://poj.org/problemlist?volume={volume}")
+                soup = BeautifulSoup(decode_html(r2), "lxml")
+            for r in self._volume_refs(soup):
+                if r["id"] in seen:
+                    continue
+                seen.add(r["id"])
+                yield r
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])
@@ -94,6 +119,14 @@ class PojAdapter(SiteAdapter):
         html = "".join(stmt_parts)
         if not html:
             raise RuntimeError("未解析到题面分节（POJ 限流或页面异常）")
+        # 分节标题在、正文却是空的：站点本身没录题面（或只挂了一个 PDF 链接），不是抓取失败
+        body_text = re.sub(r"\s+", "", BeautifulSoup(html, "lxml").get_text(" "))
+        if len(body_text) < 20:
+            m = re.search(r'href="([^"]+\.pdf)"', html, re.I)
+            if m:
+                raise SkipProblem(f"站点仅提供 PDF 链接 {m.group(1)}，无题面正文")
+            raise SkipProblem("站点题面正文为空")
+
         text = soup.get_text(" ", strip=True)
         time_limit = memory_limit = ""
         m = re.search(r"Time Limit:\s*(\d+MS)", text)

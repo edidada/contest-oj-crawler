@@ -43,16 +43,22 @@ def cmd_fetch(args) -> int:
             results.append({"site": name, "saved": 0, "skipped": 0, "failed": 1, "errors": ["未实现"]})
             continue
         adapter = get_adapter(name, cookie=args.cookie, delay=args.delay, order=args.order)
-        stats = crawl_site(adapter, outdir, limit=args.limit, force=args.force)
+        stats = crawl_site(adapter, outdir, limit=args.limit, force=args.force, skip=getattr(args, "skip", 0))
         results.append(stats)
     print("\n== 汇总 ==")
-    print(f"{'站点':<12}{'保存':>6}{'跳过':>6}{'失败':>6}{'耗时(s)':>10}")
+    print(f"{'站点':<12}{'保存':>6}{'跳过':>6}{'不支持':>8}{'失败':>6}{'耗时(s)':>10}")
     for r in results:
-        print(f"{r['site']:<12}{r.get('saved',0):>6}{r.get('skipped',0):>6}{r.get('failed',0):>6}{r.get('elapsed',0):>10}")
+        print(
+            f"{r['site']:<12}{r.get('saved',0):>6}{r.get('skipped',0):>6}"
+            f"{r.get('unsupported',0):>8}{r.get('failed',0):>6}{r.get('elapsed',0):>10}"
+        )
+        if r.get("unsupported_ids"):
+            print(f"  不支持题号({len(r['unsupported_ids'])}): {','.join(r['unsupported_ids'][:60])}")
     saved = sum(r.get("saved", 0) for r in results)
     skipped = sum(r.get("skipped", 0) for r in results)
+    unsupported = sum(r.get("unsupported", 0) for r in results)
     failed = sum(r.get("failed", 0) for r in results)
-    print(f"合计: 保存 {saved}，跳过 {skipped}，失败 {failed}")
+    print(f"合计: 保存 {saved}，跳过 {skipped}，不支持 {unsupported}，失败 {failed}")
     # 有成功或全部跳过（续抓）即算通过；全失败才返回非 0
     if saved == 0 and skipped == 0 and failed > 0:
         return 1
@@ -163,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     f = sub.add_parser("fetch", help="抓取题目")
     f.add_argument("--site", default="all", help="站点名（逗号分隔）或 all")
     f.add_argument("--limit", type=int, default=None, help="每个站点本次最多抓取的题数")
+    f.add_argument("--skip", type=int, default=0, help="跳过题目列表最前面的 N 条（把列表切片并行抓，规避限流）")
     f.add_argument("--out", default="data", help="输出目录，默认 ./data")
     f.add_argument("--force", action="store_true", help="已存在的题目也重新抓取")
     f.add_argument("--delay", type=float, default=None, help="请求间隔秒数，默认按站点设置")

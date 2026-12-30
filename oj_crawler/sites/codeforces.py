@@ -9,7 +9,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, html_to_markdown
+from ..utils import decode_html, html_to_markdown, pdf_to_markdown
 
 _API = "https://codeforces.com/api/problemset.problems"
 
@@ -60,6 +60,30 @@ class CodeforcesAdapter(SiteAdapter):
         soup = None
         for attempt in range(3):
             resp = self.get(ref["url"])
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            content = resp.content or b""
+            # 少数题目（如 2296E/I/L）题面直接以 PDF 返回而不是 HTML 页面
+            if "pdf" in ctype or content[:5] == b"%PDF-":
+                text = pdf_to_markdown(content)
+                if len(text) < 40:
+                    raise RuntimeError(f"PDF 题面提取文本过短({len(text)} 字符)")
+                return Problem(
+                    site=self.name,
+                    problem_id=ref["id"],
+                    title=ref.get("title", ""),
+                    url=ref["url"],
+                    statement_html="",
+                    statement_markdown=text,
+                    samples=[],
+                    tags=ref.get("tags", []),
+                    difficulty=str(ref["rating"]) if ref.get("rating") is not None else "",
+                    metadata={
+                        "contest_id": ref.get("contest_id"),
+                        "index": ref.get("index"),
+                        "rating": ref.get("rating"),
+                        "statement_format": "pdf",
+                    },
+                )
             soup = BeautifulSoup(decode_html(resp), "lxml")
             node = soup.select_one("div.problem-statement")
             if node is not None:

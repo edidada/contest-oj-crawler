@@ -6,6 +6,8 @@ from bs4 import BeautifulSoup
 
 from oj_crawler.sites.hdu import _ROW_RE
 from oj_crawler.sites.luogu import _lentille
+from oj_crawler.sites.poj import PojAdapter
+from oj_crawler.sites.uoj import _parse_samples
 from oj_crawler.utils import extract_sections, html_to_markdown, max_int_from_links
 
 
@@ -70,3 +72,39 @@ def test_luogu_lentille_extract():
     assert data is not None
     assert data["data"]["problem"]["pid"] == "P1000"
     assert _lentille("<html></html>") is None
+
+
+def test_uoj_samples_cn_and_en():
+    html = """
+    <article class="uoj-article">
+      <h3>输入格式</h3><p>第一行两个整数。</p>
+      <h3>样例 #1</h3>
+      <h4>输入 #1</h4><pre>4 4 2
+1 4 6</pre>
+      <h4>输出 #1</h4><pre>13</pre>
+      <h4>【样例 1 解释】</h4><p>...</p>
+      <h3>样例 #2</h3>
+      <h4>输入 #2</h4><pre>1 1</pre>
+      <h4>输出 #2</h4><pre>2</pre>
+    </article>
+    """
+    node = BeautifulSoup(html, "lxml").select_one("article.uoj-article")
+    samples = _parse_samples(node)
+    assert samples == [
+        {"input": "4 4 2\n1 4 6", "output": "13"},
+        {"input": "1 1", "output": "2"},
+    ]
+    old = BeautifulSoup(
+        '<article class="uoj-article"><h4>input</h4><pre>1 2</pre><h4>output</h4><pre>3</pre></article>',
+        "lxml",
+    ).select_one("article.uoj-article")
+    assert _parse_samples(old) == [{"input": "1 2", "output": "3"}]
+
+
+def test_poj_volume_refs_sorted_latest_first():
+    html = '<a href="problem?id=4000">A</a><a href="problem?id=4002">C</a><a href="problem?id=4001">B</a>'
+    soup = BeautifulSoup(html, "lxml")
+    latest = PojAdapter(order="latest")._volume_refs(soup)
+    assert [r["id"] for r in latest] == ["4002", "4001", "4000"]
+    default = PojAdapter(order="default")._volume_refs(soup)
+    assert [r["id"] for r in default] == ["4000", "4002", "4001"]

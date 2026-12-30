@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from oj_crawler.base import Problem, SiteAdapter
+from oj_crawler.base import Problem, SiteAdapter, SkipProblem
 from oj_crawler.runner import crawl_site
 from oj_crawler.storage import render_markdown, save_problem
 from oj_crawler.utils import html_to_markdown, normalize_latex, safe_name
@@ -69,6 +69,12 @@ def test_validate_detects_issues():
         {**base, "statement_markdown": "Given ZZMATHPLACEHOLDER1ZZ compute it modulo 1e9+7 now."}
     )
     assert "标题为空" in _check_errors({**base, "title": "", "statement_markdown": ok_text})
+    # 只有分节标题、正文为空（POJ 空题面）→ 硬错误
+    hdr_only = "### Description\n\n### Input\n\n### Output\n\n### Source"
+    assert any("题面无正文" in e for e in _check_errors({**base, "statement_markdown": hdr_only}))
+    # 只有 PDF 链接没有正文 → 硬错误（单列原因）
+    pdf_only = "### Description\n\n[Download Problems](/images/20111210problems.pdf)\n\n### Input\n\n### Output"
+    assert "题面仅含 PDF 链接(无正文)" in _check_errors({**base, "statement_markdown": pdf_only})
     # 警告
     odd = "Given $n computes n^2 for all inputs and output modulo 1e9+7 please."
     assert any("$ 定界符" in i for i in _check_warnings({**base, "statement_markdown": odd}))
@@ -141,6 +147,35 @@ def test_crawl_site_rejects_empty_statement_and_aborts(tmp_path: Path):
     assert stats["saved"] == 0
     assert stats["failed"] == 5 and stats["aborted"] is True
     assert not (tmp_path / "empty").exists() or not list((tmp_path / "empty").glob("*.json"))
+
+
+def test_crawl_site_skip_slice(tmp_path: Path):
+    adapter = FakeAdapter()
+    s = crawl_site(adapter, tmp_path, skip=2, limit=2, log=lambda m: None)
+    # 跳过前 1、2，处理 3（失败）、4（成功）
+    assert s["saved"] == 1 and s["failed"] == 1
+    assert (tmp_path / "fake" / "4.json").exists() and not (tmp_path / "fake" / "1.json").exists()
+
+
+class SkipMidAdapter(SiteAdapter):
+    name = "skipmid"
+    display_name = "SkipMid"
+    delay = 0.2
+
+    def list_problems(self, limit=None):
+        for i in range(1, 7):
+            yield {"id": str(i), "title": f"T{i}", "url": f"http://x/{i}"}
+
+    def fetch_problem(self, ref):
+        if ref["id"] in ("2", "3"):
+            raise SkipProblem("站点仅提供 PDF 链接，无题面正文")
+        return Problem(site=self.name, problem_id=ref["id"], title=ref["title"], statement_markdown="Given $x$ print $x$.")
+
+
+def test_crawl_site_skip_problem_not_counted_as_failure(tmp_path: Path):
+    s = crawl_site(SkipMidAdapter(), tmp_path, log=lambda m: None, max_consecutive_failures=2)
+    assert s["saved"] == 4 and s["unsupported"] == 2 and s["failed"] == 0 and s["aborted"] is False
+    assert s["unsupported_ids"] == ["2", "3"]
 
 
 def test_render_interaction_sample():

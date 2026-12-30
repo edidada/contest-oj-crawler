@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        site: [codeforces, luogu, atcoder, cses, kattis, poj, hdu, uoj]
+        site: [codeforces, luogu, atcoder, cses, kattis, hdu, uoj]
     steps:
       - uses: actions/checkout@v4
 
@@ -52,8 +52,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # POJ 单 IP 约 45-50 个请求后就被限流（仍返回 200 但题面无正文），
+  # 所以按「卷 × 分段(34/34/32)」拆成并行 job，每个 job 只发 ~35 个请求。
+  crawl-poj:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        volume: [31, 30, 29, 28, 27, 26, 25, 24, 23, 22]
+        part: [0, 1, 2]
+    env:
+      OJ_POJ_VOLUME: ${{ matrix.volume }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Crawl poj volume ${{ matrix.volume }} part ${{ matrix.part }}
+        run: python -m oj_crawler fetch --site poj --limit 34 --skip ${{ matrix.part * 34 }} --order ${{ inputs.order }} --out data
+        timeout-minutes: 25
+
+      - name: Upload poj data
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: data-poj-v${{ matrix.volume }}-p${{ matrix.part }}
+          path: data/poj/
+          if-no-files-found: ignore
+          retention-days: 7
+
   summary:
-    needs: crawl
+    needs: [crawl, crawl-poj]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
