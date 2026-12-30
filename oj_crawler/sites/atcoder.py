@@ -14,6 +14,34 @@ _RESOURCE = "https://kenkoooo.com/atcoder/resources/problems.json"
 _CONTESTS = "https://kenkoooo.com/atcoder/resources/contests.json"
 
 
+def _parse_interactive_tables(node) -> list[dict]:
+    """交互题在 AtCoder 上的样例是表头为 Input / Output / Description 的表格，解析成一条交互记录。
+
+    非交互题没有 Sample Input / Sample Output 文本块时也会顺带检查；只有表头同时含 Input 与 Output 才认。
+    """
+    samples: list[dict] = []
+    for table in node.select("table"):
+        heads = [th.get_text(" ", strip=True).lower() for th in table.select("thead th")]
+        if "input" not in heads or "output" not in heads:
+            continue
+        idx_in = heads.index("input")
+        idx_out = heads.index("output")
+        lines: list[str] = []
+        for tr in table.select("tbody tr"):
+            tds = tr.find_all("td")
+            if len(tds) <= max(idx_in, idx_out):
+                continue
+            inp = tds[idx_in].get_text(" ", strip=True)
+            out = tds[idx_out].get_text(" ", strip=True)
+            if inp:
+                lines.append(f"> {inp}")
+            if out:
+                lines.append(f"< {out}")
+        if lines:
+            samples.append({"kind": "interaction", "input": "", "output": "\n".join(lines)})
+    return samples
+
+
 class AtCoderAdapter(SiteAdapter):
     name = "atcoder"
     display_name = "AtCoder"
@@ -63,9 +91,12 @@ class AtCoderAdapter(SiteAdapter):
 
         samples = extract_samples_by_label(
             node or soup,
-            labels_in=("sample input",),
-            labels_out=("sample output",),
+            # 部分比赛（如 Xmas Contest / AJO）没有英文版，`?lang=en` 下仍是日文标题「入力例 k / 出力例 k」
+            labels_in=("sample input", "入力例"),
+            labels_out=("sample output", "出力例"),
         )
+        if not samples and node is not None:
+            samples = _parse_interactive_tables(node)
 
         time_limit = memory_limit = ""
         m = re.search(r"Time Limit:\s*([\d.]+\s*sec)", soup.get_text(" ", strip=True))

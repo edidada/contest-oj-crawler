@@ -101,6 +101,9 @@ def test_validate_dir(tmp_path: Path):
     assert rep["total"] == 1 and rep["ok"] == 1 and rep["with_issues"] == 0
     rep2 = validate_dir(tmp_path, sample=1)
     assert (tmp_path / "_sample").exists() and rep2["total"] == 1
+    # _sample 抽检目录不算站点（否则 --min-per-site 会把 _sample: 0 当题量不足）
+    rep3 = validate_dir(tmp_path)
+    assert rep3["total"] == 1 and "_sample" not in rep3["sites"]
 
 
 class FakeAdapter(SiteAdapter):

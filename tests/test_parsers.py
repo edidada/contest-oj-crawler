@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from bs4 import BeautifulSoup
 
+from oj_crawler.sites.atcoder import _parse_interactive_tables
 from oj_crawler.sites.hdu import _ROW_RE
 from oj_crawler.sites.luogu import _lentille
 from oj_crawler.sites.poj import PojAdapter
 from oj_crawler.sites.uoj import _parse_samples
-from oj_crawler.utils import extract_sections, html_to_markdown, max_int_from_links
+from oj_crawler.utils import extract_samples_by_label, extract_sections, html_to_markdown, max_int_from_links
 
 
 def test_max_int_from_links():
@@ -99,6 +100,56 @@ def test_uoj_samples_cn_and_en():
         "lxml",
     ).select_one("article.uoj-article")
     assert _parse_samples(old) == [{"input": "1 2", "output": "3"}]
+
+
+def test_uoj_samples_h3_level_and_noip_headers():
+    html = """
+    <article class="uoj-article">
+      <h2>输入格式</h2><p>...</p>
+      <h2>输入输出样例 #1</h2>
+      <h3>输入 #1</h3><pre>2 10 4 1 3 3</pre>
+      <h3>输出 #1</h3><pre>4</pre>
+      <h2>输入输出样例 #2</h2>
+      <h3>输入 #2</h3><pre>3 15 1 7 2 3 3 1</pre>
+      <h3>输出 #2</h3><pre>8</pre>
+      <h2>说明/提示</h2><h3>【样例 1 解释】</h3><p>...</p>
+    </article>
+    """
+    node = BeautifulSoup(html, "lxml").select_one("article.uoj-article")
+    assert _parse_samples(node) == [
+        {"input": "2 10 4 1 3 3", "output": "4"},
+        {"input": "3 15 1 7 2 3 3 1", "output": "8"},
+    ]
+
+
+def test_atcoder_japanese_sample_labels():
+    html = '<div id="task-statement"><h3>入力例 1</h3><pre>1 2</pre><h3>出力例 1</h3><pre>3</pre></div>'
+    node = BeautifulSoup(html, "lxml").select_one("#task-statement")
+    got = extract_samples_by_label(node, labels_in=("sample input", "入力例"), labels_out=("sample output", "出力例"))
+    assert got == [{"input": "1 2", "output": "3"}]
+
+
+def test_atcoder_interactive_table_samples():
+    html = """
+    <div id="task-statement">
+      <div class="part"><section>
+        <h3>Sample Input/Output</h3>
+        <table class="table table-bordered">
+          <thead><tr><th>Input</th><th>Output</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>3</code></td><td></td><td>The number of juices</td></tr>
+            <tr><td></td><td><code>2</code></td><td>number of friends</td></tr>
+            <tr><td><code>1</code></td><td></td><td>broken</td></tr>
+          </tbody>
+        </table>
+      </section></div>
+      <div class="part"><section><h3>Constraints</h3>
+        <table><thead><tr><th>X</th><th>Y</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>
+      </section></div>
+    </div>
+    """
+    node = BeautifulSoup(html, "lxml").select_one("#task-statement")
+    assert _parse_interactive_tables(node) == [{"kind": "interaction", "input": "", "output": "> 3\n< 2\n> 1"}]
 
 
 def test_poj_volume_refs_sorted_latest_first():

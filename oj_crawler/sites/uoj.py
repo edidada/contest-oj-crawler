@@ -2,7 +2,7 @@
 
 实测结构：
 - 列表页链接是绝对地址 `https://uoj.ac/problem/1`
-- 题面：`article.uoj-article`，样例为 `<h4>输入 #1</h4><pre>...</pre>` / `<h4>输出 #1</h4><pre>...</pre>`（老题用英文 `input` / `output`）
+- 题面：`article.uoj-article`，样例为 `<h4>输入 #1</h4><pre>...</pre>` / `<h4>输出 #1</h4><pre>...</pre>`（NOIP 导入题是 h2/h3 级别，老题用英文 `input` / `output`）
 - 标题：`h1.page-header`，形如 `#1. A + B Problem`
 """
 
@@ -21,18 +21,19 @@ _SAMPLE_LABEL_RE = re.compile(r"^(input|输入|output|输出)(\s*#?\s*\d+)?$", r
 
 
 def _parse_samples(node) -> list[dict]:
-    """从 `article.uoj-article` 中按 `<h4>输入 #k</h4><pre>` 配对样例。
+    """从 `article.uoj-article` 中按 `<h4>输入 #k</h4><pre>`（新版是 `<h3>输入 #k</h3>`）配对样例。
 
-    新版 UOJ 用中文标题（`输入 #1` / `输出 #1`），老题用英文（`input` / `output`），两种都认。
+    新版 UOJ/NOIP 导入题用中文标题（`输入 #1` / `输出 #1`，且级别可能是 h2/h3/h4），
+    老题用英文（`input` / `output`），两种都认；`输入输出样例 #1`、`输入格式` 等标题不匹配。
     """
     samples: list[dict] = []
     cur: dict = {}
-    for h4 in node.find_all("h4"):
-        label = h4.get_text(" ", strip=True)
+    for h in node.find_all(["h2", "h3", "h4", "h5"]):
+        label = h.get_text(" ", strip=True)
         m = _SAMPLE_LABEL_RE.match(label)
         if not m:
             continue
-        pre = h4.find_next("pre")
+        pre = h.find_next("pre")
         if pre is None:
             continue
         kind = "in" if m.group(1).lower() in ("input", "输入") else "out"

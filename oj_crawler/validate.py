@@ -93,7 +93,11 @@ def _check_one(data: dict) -> List[str]:
 def validate_dir(outdir: Path, site: Optional[str] = None, sample: int = 0) -> dict:
     """校验 outdir 下某个站点（或全部站点）的抓取结果，并给出统计信息。"""
     outdir = Path(outdir)
-    sites = sorted([p.name for p in outdir.iterdir() if p.is_dir()]) if outdir.exists() else []
+    sites = (
+        sorted(p.name for p in outdir.iterdir() if p.is_dir() and not p.name.startswith("_"))
+        if outdir.exists()
+        else []
+    )
     if site:
         sites = [s for s in sites if s == site]
     report = {
