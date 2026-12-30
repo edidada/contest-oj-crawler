@@ -1,13 +1,20 @@
-"""UOJ 适配器（PHP 静态页，题面 LaTeX 多）。"""
+"""UOJ 适配器（PHP 静态页，题面 LaTeX 多）。
+
+实测结构：
+- 列表页链接是绝对地址 `https://uoj.ac/problem/1`
+- 题面：`article.uoj-article`，样例以 `<h4>input</h4><pre>...</pre>` / `<h4>output</h4><pre>...</pre>`
+- 标题：`h1.page-header`，形如 `#1. A + B Problem`
+"""
 
 from __future__ import annotations
 
+import re
 from typing import Iterator, Optional
 
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, extract_pre_pairs, html_to_markdown
+from ..utils import decode_html, html_to_markdown
 
 
 class UojAdapter(SiteAdapter):
@@ -23,19 +30,18 @@ class UojAdapter(SiteAdapter):
             resp = self.get(f"https://uoj.ac/problems?page={page}")
             soup = BeautifulSoup(decode_html(resp), "lxml")
             fresh = 0
-            for a in soup.select('a[href^="/problem/"]'):
-                parts = [p for p in a["href"].split("/") if p]
-                if len(parts) != 2 or not parts[1].isdigit():
+            for a in soup.select('a[href*="/problem/"]'):
+                m = re.search(r"/problem/(\d+)(?:$|[?#])", a.get("href", ""))
+                if not m:
                     continue
-                pid = parts[1]
+                pid = m.group(1)
                 if pid in seen:
                     continue
                 seen.add(pid)
                 fresh += 1
-                title = a.get_text(" ", strip=True)
                 yield {
                     "id": pid,
-                    "title": title,
+                    "title": a.get_text(" ", strip=True),
                     "url": f"https://uoj.ac/problem/{pid}",
                 }
             if fresh == 0:
@@ -45,27 +51,31 @@ class UojAdapter(SiteAdapter):
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])
         soup = BeautifulSoup(decode_html(resp), "lxml")
-        node = (
-            soup.select_one("article")
-            or soup.select_one("div.uoj-content")
-            or soup.select_one("div#main")
-        )
+        node = soup.select_one("article.uoj-article") or soup.select_one("div.uoj-content")
         html = str(node) if node else ""
 
         samples = []
-        for block in soup.select("div.uoj-sample, table.uoj-sample, .sample"):
-            samples.extend(extract_pre_pairs(block))
-        if not samples and node is not None:
-            pres = node.select("pre")
-            for i in range(0, len(pres) - 1, 2):
-                samples.append(
-                    {
-                        "input": pres[i].get_text("\n").strip("\n "),
-                        "output": pres[i + 1].get_text("\n").strip("\n "),
-                    }
-                )
+        cur: dict = {}
+        if node is not None:
+            for h4 in node.find_all("h4"):
+                label = h4.get_text(" ", strip=True).lower()
+                pre = h4.find_next("pre")
+                if pre is None:
+                    continue
+                val = pre.get_text("\n").strip("\n ")
+                if label.startswith("input"):
+                    if cur.get("input") is not None and cur.get("output") is not None:
+                        samples.append(cur)
+                    cur = {"input": val}
+                elif label.startswith("output"):
+                    cur["output"] = val
+                    if "input" in cur:
+                        samples.append(cur)
+                        cur = {}
+        if cur.get("input") is not None and cur.get("output") is not None:
+            samples.append(cur)
 
-        title_node = soup.select_one("h1") or soup.select_one("div.uoj-content h1")
+        title_node = soup.select_one("h1.page-header") or soup.select_one("h1")
         title = title_node.get_text(" ", strip=True) if title_node else ref.get("title", "")
 
         return Problem(

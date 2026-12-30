@@ -107,6 +107,25 @@ def extract_pre_pairs(node) -> List[dict]:
     return samples
 
 
+def extract_sections(soup, heading_selector: str, content_classes=(), content_tags=("div", "pre")):
+    """按标题节点（POJ 的 p.pst / HDU 的 div.panel_title）抽取标题后紧跟的内容节点。
+
+    返回 [(heading_text, node), ...]，node 为 BeautifulSoup Tag。
+    """
+    sections = []
+    for h in soup.select(heading_selector):
+        heading = h.get_text(" ", strip=True)
+        sib = h.find_next_sibling()
+        while sib is not None:
+            if getattr(sib, "name", None) in content_tags:
+                cls = sib.get("class") or []
+                if not content_classes or any(c in cls for c in content_classes):
+                    sections.append((heading, sib))
+                    break
+            sib = sib.find_next_sibling()
+    return sections
+
+
 def extract_samples_by_label(soup, labels_in=("sample input",), labels_out=("sample output",)) -> List[dict]:
     """按标题文案（Sample Input / Sample Output）配对样例，适配 AtCoder、HDU 等页面。"""
     samples: List[dict] = []

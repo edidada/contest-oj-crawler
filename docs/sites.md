@@ -7,13 +7,13 @@
 | 站点 | 键名 | 入口 | 题表获取 | 题面获取 | 编码 | 主要难点 | 状态 |
 |---|---|---|---|---|---|---|---|
 | Codeforces | `codeforces` | https://codeforces.com/problemset | 官方 API `problemset.problems` | 题面页 `div.problem-statement` | UTF-8 | LaTeX 用 `$$$...$$$` 定界，需转 `$`；非官方 API 有 Cloudflare 风控 | ✅ |
-| 洛谷 Luogu | `luogu` | https://www.luogu.com.cn/problem/list | `_contentOnly=1` JSON | `problem/{pid}?_contentOnly=1` | UTF-8 | 必须带 `x-luogu-type: content-only` 头 + Cookie（`OJ_COOKIE_LUOGU`），否则题面为空或触发安全验证 | ✅ |
+| 洛谷 Luogu | `luogu` | https://www.luogu.com.cn/problem/list | SSR 页面内嵌 `lentille-context` JSON | 同页 `data.problem.contenu` | UTF-8 | 服务端渲染数据块解析；匿名可抓，风控时用 `OJ_COOKIE_LUOGU` 兜底 | ✅ |
 | AtCoder | `atcoder` | https://atcoder.jp/contests/ | kenkoooo `resources/problems.json` | `#task-statement` | UTF-8 | 公式用 `<var>` 包裹变量；样例需按 "Sample Input/Output" 标题配对 | ✅ |
 | CSES Problem Set | `cses` | https://cses.fi/problemset/ | 首页 `a[href^=/problemset/task/]` | `div.content` / `div.test` | UTF-8 | 纯静态，最稳；样例在 `div.test` | ✅ |
 | Kattis (open) | `kattis` | https://open.kattis.com/problems | 分页 `?page=N` | `div.problembody` | UTF-8 | 分页到无新题为止；样例在 `table.sample` | ✅ |
-| POJ 北大 OJ | `poj` | http://poj.org/ | `problemlist?volume=N` 按卷 | `div.ptx` | GBK | 老页面 GBK 编码；样例在 `pre.sio` / `pre.sout`；站点老旧偶发超时 | ✅ |
-| HDU 杭电 OJ | `hdu` | https://acm.hdu.edu.cn/ | `listproblem.php?vol=N` 按卷 | `#problem-content` 等候选容器 | GBK/UTF-8 自动 | 新旧版页面结构不同，已做多候选容器 + 样例按标题配对 | ✅ |
-| UOJ | `uoj` | https://uoj.ac/problems | 分页 `?page=N` | `article` / `div.uoj-content` | UTF-8 | 题面 LaTeX 极多（OI 风格），已做公式保护 | ✅ |
+| POJ 北大 OJ | `poj` | http://poj.org/ | `problemlist?volume=N` 按卷 | `p.pst` 分节 + `div.ptx` | GBK | 老页面 GBK 编码；样例在 `pre.sio`（输入输出同 class，按标题配对）；站点老旧偶发超时 | ✅ |
+| HDU 杭电 OJ | `hdu` | https://acm.hdu.edu.cn/ | 列表页 JS `p(color,pid,...)` 调用 | `div.panel_title` + `div.panel_content` | GBK/UTF-8 自动 | 列表不是 HTML 标签而是脚本数据，用正则解析 | ✅ |
+| UOJ | `uoj` | https://uoj.ac/problems | 分页 `?page=N` | `article.uoj-article` | UTF-8 | 链接为绝对 URL；样例按 `<h4>input/output</h4><pre>` 配对；LaTeX 极多 | ✅ |
 
 ## 二、待适配（需要 Cookie / Playwright / 单独分支）
 

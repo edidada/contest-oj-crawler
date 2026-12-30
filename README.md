@@ -35,7 +35,7 @@ contest-oj-crawler/
 | 站点 | 名称 | 方式 | 状态 | 备注 |
 |---|---|---|---|---|
 | codeforces | Codeforces | API + 网页 | ✅ 已实现 | 官方 `problemset.problems` API + 题面页 |
-| luogu | 洛谷 | JSON 接口 | ✅ 已实现 | 需 `OJ_COOKIE_LUOGU`，否则易触发风控 |
+| luogu | 洛谷 | SSR 内嵌 JSON | ✅ 已实现 | 解析 `lentille-context` 数据块；匿名可用，Cookie 仅作兜底 |
 | atcoder | AtCoder | 资源 + 网页 | ✅ 已实现 | 题表用 kenkoooo `problems.json` |
 | cses | CSES Problem Set | 静态页 | ✅ 已实现 | 结构简单 |
 | kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页爬 |
@@ -73,9 +73,11 @@ python -m oj_crawler sites --json
 # 抓 Codeforces 前 5 题
 python -m oj_crawler fetch --site codeforces --limit 5 --out data
 
-# 抓洛谷（需要 Cookie 才能稳定拿到题面）
-export OJ_COOKIE_LUOGU='_uid=...; __client_id=...'   # Windows PowerShell: $env:OJ_COOKIE_LUOGU="_uid=...; __client_id=..."
+# 抓洛谷（SSR 页面内嵌数据块，匿名可直接抓；如遇风控可传 Cookie 兜底）
 python -m oj_crawler fetch --site luogu --limit 5 --out data
+# 需要 Cookie 时：
+# export OJ_COOKIE_LUOGU='_uid=...; __client_id=...'   （PowerShell: $env:OJ_COOKIE_LUOGU="_uid=...; __client_id=..."）
+# python -m oj_crawler fetch --site luogu --limit 5 --out data --cookie "$OJ_COOKIE_LUOGU"
 
 # 调慢/调快请求间隔（默认按站点 1.5~2 秒）
 python -m oj_crawler fetch --site poj --limit 10 --delay 3 --out data
@@ -147,6 +149,15 @@ data/
 3. `python -m oj_crawler fetch --site all --limit 2 --out data`（每站实抓 2 题，单站失败不拖垮整条流水线）
 4. `python -m oj_crawler validate --out data --sample 1`
 5. 上传 `data/` 产物（保留 7 天），并打印示例 markdown 前 60 行
+
+## 排查工具
+
+站点改版或疑似被拦截时，先跑探测脚本看返回码、页面结构与关键选择器命中数：
+
+```bash
+python scripts/probe.py all          # 探测全部目标
+python scripts/probe.py poj-1001     # 单站点探测
+```
 
 ## 使用约束
 

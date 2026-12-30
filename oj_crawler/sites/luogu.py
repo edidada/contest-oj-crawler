@@ -1,35 +1,63 @@
-"""洛谷适配器：走站内 _contentOnly JSON 接口（需要 Cookie 才能稳定拿题面）。"""
+"""洛谷适配器。
+
+2026 年起洛谷页面为服务端渲染（Lentille），页面内嵌
+`<script id="lentille-context" type="application/json">` 数据块，
+匿名即可拿到题表、题面（Markdown）、样例与时空限制，无需 Cookie。
+如个别题目/频次被风控，可通过 OJ_COOKIE_LUOGU 传登录 Cookie 兜底。
+"""
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Iterator, Optional
 
-from ..base import Problem, SiteAdapter
-from ..utils import normalize_latex
+from bs4 import BeautifulSoup
 
-_LIST = "https://www.luogu.com.cn/problem/list?type={ptype}&page={page}&_contentOnly=1"
-_DETAIL = "https://www.luogu.com.cn/problem/{pid}?_contentOnly=1"
+from ..base import Problem, SiteAdapter
+from ..utils import decode_html, normalize_latex
+
+_LENTILLE_RE = re.compile(
+    r'<script[^>]+id="lentille-context"[^>]*>(.*?)</script>', re.S
+)
+
+_DIFFICULTY = {
+    0: "暂无评定",
+    1: "入门",
+    2: "普及-",
+    3: "普及/提高-",
+    4: "普及+/提高",
+    5: "提高+/省选-",
+    6: "省选/NOI-",
+    7: "NOI/NOI+/CTSC",
+}
+
+
+def _lentille(html: str) -> Optional[dict]:
+    m = _LENTILLE_RE.search(html)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return None
 
 
 class LuoguAdapter(SiteAdapter):
     name = "luogu"
     display_name = "洛谷 Luogu"
     homepage = "https://www.luogu.com.cn/problem/list"
-    needs_cookie = True
+    needs_cookie = False
     delay = 1.5
-    headers = {
-        "x-luogu-type": "content-only",
-        "Referer": "https://www.luogu.com.cn/problem/list",
-        "Accept": "application/json, text/plain, */*",
-    }
 
     def list_problems(self, limit: Optional[int] = None, ptype: str = "P") -> Iterator[dict]:
         page = 1
         while True:
-            resp = self.get(_LIST.format(ptype=ptype, page=page))
-            data = resp.json()
-            current = data.get("currentData") or {}
-            problems = current.get("problems") or {}
+            resp = self.get(f"https://www.luogu.com.cn/problem/list?type={ptype}&page={page}")
+            data = _lentille(decode_html(resp))
+            if not data:
+                raise RuntimeError("洛谷列表页缺少 lentille-context 数据块（可能被风控，试试设置 OJ_COOKIE_LUOGU）")
+            problems = (data.get("data") or {}).get("problems") or {}
             items = problems.get("result") or []
             if not items:
                 break
@@ -37,14 +65,11 @@ class LuoguAdapter(SiteAdapter):
                 pid = it.get("pid")
                 if not pid:
                     continue
-                tags = []
-                for t in it.get("tags") or []:
-                    tags.append(t.get("name") if isinstance(t, dict) else str(t))
                 yield {
                     "id": pid,
-                    "title": it.get("title", ""),
-                    "difficulty": str(it.get("difficulty", "")),
-                    "tags": tags,
+                    "title": it.get("name", ""),
+                    "difficulty": _DIFFICULTY.get(it.get("difficulty"), str(it.get("difficulty", ""))),
+                    "tags": [str(t) for t in it.get("tags") or []],
                     "url": f"https://www.luogu.com.cn/problem/{pid}",
                 }
             count = problems.get("count") or 0
@@ -55,18 +80,47 @@ class LuoguAdapter(SiteAdapter):
 
     def fetch_problem(self, ref: dict) -> Problem:
         pid = ref["id"]
-        resp = self.get(_DETAIL.format(pid=pid))
-        data = resp.json()
-        prob = (data.get("currentData") or {}).get("problem")
-        if not prob:
-            raise RuntimeError(
-                f"洛谷 {pid} 未拿到题面：可能触发风控或需要登录，请设置环境变量 OJ_COOKIE_LUOGU"
+        resp = self.get(ref["url"])
+        html_text = decode_html(resp)
+        soup = BeautifulSoup(html_text, "lxml")
+        data = _lentille(html_text)
+        prob = ((data or {}).get("data") or {}).get("problem") or {}
+
+        contenu = prob.get("contenu") or {}
+        if not contenu:
+            # 无 lentille 数据块时，退回 DOM 里取题面
+            node = soup.select_one("div#problem, article.uoj-article, article")
+            if node is None:
+                raise RuntimeError(f"洛谷 {pid} 题面解析失败（页面结构可能已变化）")
+            html = str(node)
+            return Problem(
+                site=self.name,
+                problem_id=pid,
+                title=ref.get("title", ""),
+                url=ref["url"],
+                statement_html=html,
+                statement_markdown="",
+                metadata={},
             )
-        content = normalize_latex(prob.get("content") or "")
+
+        parts = []
+        for label, key in (
+            ("题目背景", "background"),
+            ("题目描述", "description"),
+            ("输入格式", "formatI"),
+            ("输出格式", "formatO"),
+            ("提示", "hint"),
+        ):
+            val = (contenu.get(key) or "").strip()
+            if val:
+                parts.append(f"## {label}\n\n{val}")
+        markdown = normalize_latex("\n\n".join(parts))
+
         samples = []
         for s in prob.get("samples") or []:
             if isinstance(s, (list, tuple)) and len(s) >= 2:
                 samples.append({"input": s[0] or "", "output": s[1] or ""})
+
         limits = prob.get("limits") or {}
         time_limit = ""
         memory_limit = ""
@@ -74,17 +128,22 @@ class LuoguAdapter(SiteAdapter):
             time_limit = " / ".join(f"{v}ms" for v in limits["time"] if v)
         if limits.get("memory"):
             memory_limit = " / ".join(f"{v}KB" for v in limits["memory"] if v)
+
         return Problem(
             site=self.name,
             problem_id=pid,
-            title=prob.get("title") or ref.get("title", ""),
+            title=prob.get("name") or ref.get("title", ""),
             url=ref["url"],
             statement_html="",
-            statement_markdown=content,
+            statement_markdown=markdown,
             samples=samples,
             tags=ref.get("tags", []),
-            difficulty=ref.get("difficulty", ""),
+            difficulty=_DIFFICULTY.get(prob.get("difficulty"), ref.get("difficulty", "")),
             time_limit=time_limit,
             memory_limit=memory_limit,
-            metadata={"difficulty": prob.get("difficulty"), "type": prob.get("type")},
+            metadata={
+                "difficulty_id": prob.get("difficulty"),
+                "type": prob.get("type"),
+                "locale": contenu.get("locale"),
+            },
         )

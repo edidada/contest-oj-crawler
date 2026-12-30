@@ -1,4 +1,10 @@
-"""POJ（北大 OJ）适配器：老式静态页，GBK 编码。"""
+"""POJ（北大 OJ）适配器：老式静态页。
+
+页面结构（2026-12 实测）：
+- 标题：`<title>1001 -- Exponentiation</title>`
+- 题面分节：`<p class="pst">Description</p>` + `<div class="ptx">...</div>`（Input/Output/Hint 同理）
+- 样例：`<p class="pst">Sample Input</p><pre class="sio">...</pre>`，输出同样是 `pre.sio`
+"""
 
 from __future__ import annotations
 
@@ -8,7 +14,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, html_to_markdown
+from ..utils import decode_html, extract_sections, html_to_markdown
 
 
 class PojAdapter(SiteAdapter):
@@ -44,32 +50,38 @@ class PojAdapter(SiteAdapter):
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])
         soup = BeautifulSoup(decode_html(resp), "lxml")
-        title_node = soup.select_one("p.pst") or soup.select_one("div.ptt")
-        title = title_node.get_text(" ", strip=True) if title_node else ref.get("title", "")
 
-        body = soup.select_one("div.ptx") or soup.select_one("div#problem")
-        html = str(body) if body else ""
+        # 标题优先取 <title> 中 "1001 -- Exponentiation" 的后半段
+        title = ref.get("title", "")
+        title_tag = soup.find("title")
+        if title_tag:
+            t = title_tag.get_text(strip=True)
+            if "--" in t:
+                tail = t.split("--", 1)[1].strip()
+                if tail:
+                    title = tail
+            elif t and not title:
+                title = t
 
+        sections = extract_sections(
+            soup, "p.pst", content_classes=("ptx", "sio"), content_tags=("div", "pre")
+        )
+
+        stmt_parts = []
         samples = []
-        ins = body.select("pre.sio") if body else []
-        outs = body.select("pre.sout") if body else []
-        for a, b in zip(ins, outs):
-            samples.append(
-                {
-                    "input": a.get_text("\n").strip("\n "),
-                    "output": b.get_text("\n").strip("\n "),
-                }
-            )
-        if not samples and body is not None:
-            pres = body.select("pre")
-            for i in range(0, len(pres) - 1, 2):
-                samples.append(
-                    {
-                        "input": pres[i].get_text("\n").strip("\n "),
-                        "output": pres[i + 1].get_text("\n").strip("\n "),
-                    }
-                )
+        cur: dict = {}
+        for heading, node in sections:
+            low = heading.lower()
+            if "sample input" in low:
+                cur = {"input": node.get_text("\n").strip("\n ")}
+            elif "sample output" in low:
+                cur["output"] = node.get_text("\n").strip("\n ")
+                samples.append(cur)
+                cur = {}
+            else:
+                stmt_parts.append(f"<h3>{heading}</h3>{node}")
 
+        html = "".join(stmt_parts)
         text = soup.get_text(" ", strip=True)
         time_limit = memory_limit = ""
         m = re.search(r"Time Limit:\s*(\d+MS)", text)
