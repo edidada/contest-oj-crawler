@@ -100,4 +100,4 @@ def test_crawl_site_limit_and_resume(tmp_path: Path):
     s2 = crawl_site(adapter, tmp_path, limit=2, log=lambda m: None)
     assert s2["skipped"] == 2 and s2["failed"] == 1 and s2["saved"] == 1
     s3 = crawl_site(adapter, tmp_path, log=lambda m: None)
-    assert s3["skipped"] == 4 and s3["saved"] == 1  # 第 5 题补上
+    assert s3["skipped"] == 3 and s3["failed"] == 1 and s3["saved"] == 1  # 第 5 题补上

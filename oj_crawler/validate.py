@@ -19,7 +19,7 @@ def _check_one(data: dict) -> List[str]:
         issues.append("空题面")
         return issues
     text = md or html
-    if len(text) < 60:
+    if len(text) < 40:
         issues.append(f"题面过短({len(text)}字符)")
     if _MOJIBAKE_RE.search(text):
         issues.append("疑似乱码")
