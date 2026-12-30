@@ -125,9 +125,9 @@ class LuoguAdapter(SiteAdapter):
         time_limit = ""
         memory_limit = ""
         if limits.get("time"):
-            time_limit = " / ".join(f"{v}ms" for v in limits["time"] if v)
+            time_limit = " / ".join(dict.fromkeys(f"{v}ms" for v in limits["time"] if v))
         if limits.get("memory"):
-            memory_limit = " / ".join(f"{v}KB" for v in limits["memory"] if v)
+            memory_limit = " / ".join(dict.fromkeys(f"{v}KB" for v in limits["memory"] if v))
 
         return Problem(
             site=self.name,
