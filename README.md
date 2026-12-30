@@ -1,0 +1,156 @@
+# contest-oj-crawler
+
+竞赛题库（OJ / 竞赛平台）题目抓取工具。把分散在各 OJ 的题面、样例、时空限制抓成统一的 JSON + Markdown，保留 LaTeX 公式，支持断点续抓和抽检校验。
+
+## 目录结构
+
+```
+contest-oj-crawler/
+├── README.md                 本文件：站点清单 + 运行方式
+├── 操作记录.md               建目录/建仓过程的记录
+├── docs/sites.md             站点清单详表（特点、难点、适配状态）
+├── pyproject.toml            打包与依赖
+├── oj_crawler/
+│   ├── cli.py                命令行入口
+│   ├── base.py               SiteAdapter 基类、限速请求、Problem 模型
+│   ├── utils.py              GBK/UTF-8 解码、公式保护、HTML→Markdown
+│   ├── storage.py            落盘：json + md + index.jsonl
+│   ├── runner.py             抓取调度（限速、续抓、失败不中断）
+│   ├── validate.py           抽检校验（题量、空题面、公式、乱码）
+│   └── sites/                各站点适配器
+│       ├── codeforces.py     官方 API + 网页题面
+│       ├── luogu.py          _contentOnly JSON 接口（需 Cookie）
+│       ├── atcoder.py        kenkoooo 题表 + atcoder.jp 题面
+│       ├── cses.py           静态页
+│       ├── kattis.py         静态页
+│       ├── poj.py            静态页，GBK
+│       ├── hdu.py            静态页，GBK
+│       └── uoj.py            静态页，LaTeX 多
+├── tests/test_core.py        离线单元测试
+└── .github/workflows/ci.yml  CI：单测 + 每站实抓 2 题 + 校验 + 上传产物
+```
+
+## 题库清单与适配状态
+
+| 站点 | 名称 | 方式 | 状态 | 备注 |
+|---|---|---|---|---|
+| codeforces | Codeforces | API + 网页 | ✅ 已实现 | 官方 `problemset.problems` API + 题面页 |
+| luogu | 洛谷 | JSON 接口 | ✅ 已实现 | 需 `OJ_COOKIE_LUOGU`，否则易触发风控 |
+| atcoder | AtCoder | 资源 + 网页 | ✅ 已实现 | 题表用 kenkoooo `problems.json` |
+| cses | CSES Problem Set | 静态页 | ✅ 已实现 | 结构简单 |
+| kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页爬 |
+| poj | POJ 北大 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
+| hdu | HDU 杭电 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
+| uoj | UOJ | 静态页 | ✅ 已实现 | LaTeX 公式多，已做公式保护 |
+| acwing | AcWing | 动态页 | ⏳ 待适配 | 富文本 + 登录态，需 Playwright |
+| nowcoder | 牛客网 | 动态页 | ⏳ 待适配 | 动态渲染 + 登录，需 Playwright |
+| pta | PTA 拼题A | 动态页 | ⏳ 待适配 | 需登录 Cookie（`OJ_COOKIE_PTA`） |
+| lanqiao | 蓝桥杯真题 | PDF/网页 | ⏳ 待适配 | 大量 PDF 真题，单独做 PDF 分支 |
+| loj | LibreOJ | SPA | ⏳ 待适配 | 走 api.loj.ac 接口 |
+| spoj | SPOJ | 动态风控 | ⏳ 待适配 | 有 JS 挑战 / 403，需 Playwright |
+| ccpc / noip / noi / 省选 | 专项真题 | 归档页 | 📋 待补 | 官方归档结构不统一，按站点单独适配 |
+
+更详细的站点特点与抓取难点见 [docs/sites.md](docs/sites.md)。
+
+## 运行方式
+
+### 1. 安装
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+### 2. 查看站点列表
+
+```bash
+python -m oj_crawler sites
+python -m oj_crawler sites --json
+```
+
+### 3. 抓取单个站点
+
+```bash
+# 抓 Codeforces 前 5 题
+python -m oj_crawler fetch --site codeforces --limit 5 --out data
+
+# 抓洛谷（需要 Cookie 才能稳定拿到题面）
+export OJ_COOKIE_LUOGU='_uid=...; __client_id=...'   # Windows PowerShell: $env:OJ_COOKIE_LUOGU="_uid=...; __client_id=..."
+python -m oj_crawler fetch --site luogu --limit 5 --out data
+
+# 调慢/调快请求间隔（默认按站点 1.5~2 秒）
+python -m oj_crawler fetch --site poj --limit 10 --delay 3 --out data
+
+# 已抓过的题跳过；--force 强制重抓
+python -m oj_crawler fetch --site poj --limit 10 --out data --force
+```
+
+### 4. 抓取全部已实现站点
+
+```bash
+python -m oj_crawler fetch --site all --limit 2 --out data
+```
+
+`--limit` 的语义是「本次最多处理多少题」：已存在的题计入 `skipped`、不占 limit，所以多跑几次就是断点续抓。
+
+### 5. 校验与人工抽检
+
+```bash
+# 校验全部：题量、空题面、$ / $$ 平衡、\begin{...}/\end{...} 配对、乱码
+python -m oj_crawler validate --out data
+
+# 每站随机抽 3 题复制到 data/_sample/ 供人工比对
+python -m oj_crawler validate --out data --sample 3
+
+# 有问题就以非 0 退出（适合当门禁）
+python -m oj_crawler validate --out data --strict
+
+# 只校验单站
+python -m oj_crawler validate --out data --site luogu --sample 2
+```
+
+### 6. 作为库调用
+
+```python
+from pathlib import Path
+from oj_crawler.runner import crawl_site
+from oj_crawler.sites import get_adapter
+
+adapter = get_adapter("codeforces", delay=2.0)
+stats = crawl_site(adapter, Path("data"), limit=3)
+print(stats)
+```
+
+## 输出格式
+
+每道题落盘两份文件，另有一份总索引：
+
+```
+data/
+├── index.jsonl               每题一行：site / problem_id / title / url / has_statement / samples / fetched_at
+├── codeforces/
+│   ├── 1A.json               全量结构化数据（题面 html + markdown、样例、标签、时空限制）
+│   └── 1A.md                 人读版本：元信息 + ## 题面 + ## 样例
+└── luogu/
+    ├── P1000.json
+    ├── P1000.md
+    └── ...
+```
+
+`*.json` 字段：`site`、`problem_id`、`title`、`url`、`statement_html`、`statement_markdown`、`samples[]`、`tags[]`、`difficulty`、`time_limit`、`memory_limit`、`fetched_at`、`metadata`。
+
+## GitHub Actions
+
+`.github/workflows/ci.yml` 在 push 到 `main` 时执行：
+
+1. `pytest -q` 离线单测（公式保护、落盘、校验、续抓逻辑）
+2. `python -m oj_crawler sites`
+3. `python -m oj_crawler fetch --site all --limit 2 --out data`（每站实抓 2 题，单站失败不拖垮整条流水线）
+4. `python -m oj_crawler validate --out data --sample 1`
+5. 上传 `data/` 产物（保留 7 天），并打印示例 markdown 前 60 行
+
+## 使用约束
+
+- 请求间隔默认 1.5~2 秒并带随机抖动，请勿把 `--delay` 调到 1 秒以下。
+- 遵守各站 robots 与使用条款；题目版权归原站/原作者所有，抓取结果仅用于内部学习研究。
+- 站点改版后适配器失效是常态：先跑 `--limit 2` 看日志定位，再改对应 `oj_crawler/sites/*.py`。
+- 需要登录的站点通过环境变量 `OJ_COOKIE_<SITE>` 或 `--cookie` 传入，不要把 Cookie 写进仓库。

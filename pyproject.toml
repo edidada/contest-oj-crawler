@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oj-crawler"
+version = "0.1.0"
+description = "竞赛题库（OJ）题目抓取工具：多站点适配、断点续抓、公式保真、抽检校验"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "lxml>=4.9",
+    "markdownify>=0.13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+oj-crawler = "oj_crawler.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["oj_crawler*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

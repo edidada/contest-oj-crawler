@@ -1,0 +1,103 @@
+"""离线单元测试：不联网，验证公式保护、落盘、校验与调度逻辑。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from oj_crawler.base import Problem, SiteAdapter
+from oj_crawler.runner import crawl_site
+from oj_crawler.storage import render_markdown, save_problem
+from oj_crawler.utils import html_to_markdown, normalize_latex, safe_name
+from oj_crawler.validate import _check_one, validate_dir
+
+
+def test_safe_name():
+    assert safe_name("1A") == "1A"
+    assert safe_name("abc/def") == "abc_def"
+    assert safe_name("") == "unknown"
+
+
+def test_html_to_markdown_keeps_latex():
+    html = '<div><p>Given $n$ and <span>$a_i$</span>, compute $$\\sum_{i=1}^n a_i$$</p></div>'
+    md = html_to_markdown(html)
+    assert "$n$" in md
+    assert "$a_i$" in md
+    assert "\\sum_{i=1}^n a_i" in md
+
+
+def test_codeforces_dollar_triple_normalized():
+    html = "<p>Compute $$$a_i + b_i$$$ where $$$n \\le 10^5$$$.</p>"
+    md = html_to_markdown(html)
+    assert "$$$" not in md
+    assert "$a_i + b_i$" in md
+
+
+def test_normalize_latex():
+    assert normalize_latex("$$$x$$$") == "$x$"
+
+
+def test_save_problem(tmp_path: Path):
+    p = Problem(
+        site="demo",
+        problem_id="1000",
+        title="A+B",
+        url="http://example.com/1000",
+        statement_html="<p>Read $a$ and $b$</p>",
+        statement_markdown="Read $a$ and $b$",
+        samples=[{"input": "1 2", "output": "3"}],
+    )
+    path = save_problem(p, tmp_path)
+    assert path.exists()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["problem_id"] == "1000"
+    md = render_markdown(p)
+    assert "## 题面" in md and "## 样例" in md and "1 2" in md
+    index = tmp_path / "index.jsonl"
+    assert index.exists() and len(index.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_validate_detects_issues():
+    ok = {"statement_markdown": "Given $n$, compute $n^2$ for all inputs and output the answer modulo 1e9+7."}
+    assert _check_one(ok) == []
+    bad = {"statement_markdown": "Given $n computes n^2 for all inputs and output the answer modulo 1e9+7."}
+    assert any("$ 定界符" in i for i in _check_one(bad))
+    assert "空题面" in _check_one({"statement_markdown": "", "statement_html": ""})
+    assert "疑似乱码" in _check_one({"statement_markdown": "Ã©tÃ© " * 20})
+
+
+def test_validate_dir(tmp_path: Path):
+    save_problem(
+        Problem(site="demo", problem_id="1", title="t", statement_markdown="Given $n$ compute $n^2$ and print it modulo 1e9+7 please."),
+        tmp_path,
+    )
+    rep = validate_dir(tmp_path)
+    assert rep["total"] == 1 and rep["ok"] == 1 and rep["with_issues"] == 0
+    rep2 = validate_dir(tmp_path, sample=1)
+    assert (tmp_path / "_sample").exists() and rep2["total"] == 1
+
+
+class FakeAdapter(SiteAdapter):
+    name = "fake"
+    display_name = "Fake"
+    delay = 0.2
+
+    def list_problems(self, limit=None):
+        for i in range(1, 6):
+            yield {"id": str(i), "title": f"T{i}", "url": f"http://x/{i}"}
+
+    def fetch_problem(self, ref):
+        if ref["id"] == "3":
+            raise RuntimeError("boom")
+        return Problem(site=self.name, problem_id=ref["id"], title=ref["title"], statement_markdown="Given $x$ print $x$.")
+
+
+def test_crawl_site_limit_and_resume(tmp_path: Path):
+    adapter = FakeAdapter()
+    s1 = crawl_site(adapter, tmp_path, limit=2, log=lambda m: None)
+    assert s1["saved"] == 2 and s1["failed"] == 0
+    # 续抓：已存在 1、2 会被跳过，本次再抓 3（失败）、4，共处理 2 题
+    s2 = crawl_site(adapter, tmp_path, limit=2, log=lambda m: None)
+    assert s2["skipped"] == 2 and s2["failed"] == 1 and s2["saved"] == 1
+    s3 = crawl_site(adapter, tmp_path, log=lambda m: None)
+    assert s3["skipped"] == 4 and s3["saved"] == 1  # 第 5 题补上
