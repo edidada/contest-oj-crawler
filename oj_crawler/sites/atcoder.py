@@ -26,7 +26,8 @@ class AtCoderAdapter(SiteAdapter):
         start = {}
         try:
             for c in self.get(_CONTESTS).json():
-                start[c.get("id")] = c.get("start_epoch") or 0
+                # kenkoooo contests.json 字段名是 start_epoch_second
+                start[c.get("id")] = c.get("start_epoch_second") or c.get("start_epoch") or 0
         except Exception:  # noqa: BLE001
             start = {}
         seen = set()
@@ -44,11 +45,12 @@ class AtCoderAdapter(SiteAdapter):
                     "index": p.get("problem_index", ""),
                     "title": p.get("title") or p.get("name") or "",
                     "url": f"https://atcoder.jp/contests/{cid}/tasks/{pid}",
-                    "sort_key": (start.get(cid, 0), cid, p.get("problem_index", "")),
+                    # 比赛开始时间倒序（负号），同一比赛内按 A/B/C… 正序
+                    "sort_key": (-(start.get(cid, 0) or 0), cid, p.get("problem_index", "")),
                 }
             )
         if self.order == "latest":
-            refs.sort(key=lambda r: r["sort_key"], reverse=True)
+            refs.sort(key=lambda r: r["sort_key"])
         for r in refs:
             yield r
 

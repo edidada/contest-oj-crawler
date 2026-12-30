@@ -45,11 +45,12 @@ class CodeforcesAdapter(SiteAdapter):
                     "rating": p.get("rating"),
                     "tags": p.get("tags", []),
                     "url": f"https://codeforces.com/problemset/problem/{cid}/{idx}",
-                    "sort_key": (cid, idx),
+                    # 比赛号倒序、同场题目 A/B/C… 正序
+                    "sort_key": (-cid, idx),
                 }
             )
         if self.order == "latest":
-            refs.sort(key=lambda r: r["sort_key"], reverse=True)
+            refs.sort(key=lambda r: r["sort_key"])
         for r in refs:
             yield r
 
