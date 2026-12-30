@@ -20,17 +20,24 @@ class CsesAdapter(SiteAdapter):
         resp = self.get(self.homepage)
         soup = BeautifulSoup(decode_html(resp), "lxml")
         seen = set()
+        refs = []
         for a in soup.select('a[href^="/problemset/task/"]'):
             href = a["href"].rstrip("/")
             pid = href.split("/")[-1]
             if not pid.isdigit() or pid in seen:
                 continue
             seen.add(pid)
-            yield {
-                "id": pid,
-                "title": a.get_text(" ", strip=True),
-                "url": f"https://cses.fi/problemset/task/{pid}",
-            }
+            refs.append(
+                {
+                    "id": pid,
+                    "title": a.get_text(" ", strip=True),
+                    "url": f"https://cses.fi/problemset/task/{pid}",
+                }
+            )
+        if self.order == "latest":
+            refs.sort(key=lambda r: int(r["id"]), reverse=True)
+        for r in refs:
+            yield r
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])

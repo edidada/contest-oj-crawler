@@ -26,6 +26,7 @@ class CodeforcesAdapter(SiteAdapter):
         if data.get("status") != "OK":
             raise RuntimeError(f"Codeforces API 返回异常: {data.get('comment')}")
         seen = set()
+        refs = []
         for p in data["result"]["problems"]:
             cid = p.get("contestId")
             idx = p.get("index")
@@ -35,15 +36,22 @@ class CodeforcesAdapter(SiteAdapter):
             if pid in seen:
                 continue
             seen.add(pid)
-            yield {
-                "id": pid,
-                "contest_id": cid,
-                "index": idx,
-                "title": p.get("name", ""),
-                "rating": p.get("rating"),
-                "tags": p.get("tags", []),
-                "url": f"https://codeforces.com/problemset/problem/{cid}/{idx}",
-            }
+            refs.append(
+                {
+                    "id": pid,
+                    "contest_id": cid,
+                    "index": idx,
+                    "title": p.get("name", ""),
+                    "rating": p.get("rating"),
+                    "tags": p.get("tags", []),
+                    "url": f"https://codeforces.com/problemset/problem/{cid}/{idx}",
+                    "sort_key": (cid, idx),
+                }
+            )
+        if self.order == "latest":
+            refs.sort(key=lambda r: r["sort_key"], reverse=True)
+        for r in refs:
+            yield r
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])

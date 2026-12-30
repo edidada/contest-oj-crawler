@@ -58,17 +58,27 @@ def test_save_problem(tmp_path: Path):
 
 
 def test_validate_detects_issues():
-    ok = {"statement_markdown": "Given $n$, compute $n^2$ for all inputs and output the answer modulo 1e9+7."}
+    base = {"title": "T", "url": "http://x/1", "samples": [{"input": "1", "output": "2"}]}
+    ok = {**base, "statement_markdown": "Given $n$, compute $n^2$ for all inputs and output the answer modulo 1e9+7."}
     assert _check_one(ok) == []
-    bad = {"statement_markdown": "Given $n computes n^2 for all inputs and output the answer modulo 1e9+7."}
+    bad = {**base, "statement_markdown": "Given $n computes n^2 for all inputs and output the answer modulo 1e9+7."}
     assert any("$ 定界符" in i for i in _check_one(bad))
     assert "空题面" in _check_one({"statement_markdown": "", "statement_html": ""})
-    assert "疑似乱码" in _check_one({"statement_markdown": "Ã©tÃ© " * 20})
+    assert "疑似乱码" in _check_one({**base, "statement_markdown": "Ã©tÃ© " * 20})
+    assert "无样例" in _check_one({**base, "samples": [], "statement_markdown": "Given $n$ compute $n^2$ and print it modulo 1e9+7."})
+    assert "公式占位符残留" in _check_one({**base, "statement_markdown": "Given ZZMATHPLACEHOLDER1ZZ compute it modulo 1e9+7 now."})
 
 
 def test_validate_dir(tmp_path: Path):
     save_problem(
-        Problem(site="demo", problem_id="1", title="t", statement_markdown="Given $n$ compute $n^2$ and print it modulo 1e9+7 please."),
+        Problem(
+            site="demo",
+            problem_id="1",
+            title="t",
+            url="http://x/1",
+            statement_markdown="Given $n$ compute $n^2$ and print it modulo 1e9+7 please.",
+            samples=[{"input": "1", "output": "1"}],
+        ),
         tmp_path,
     )
     rep = validate_dir(tmp_path)

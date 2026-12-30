@@ -14,7 +14,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, html_to_markdown
+from ..utils import decode_html, html_to_markdown, max_int_from_links
 
 
 class UojAdapter(SiteAdapter):
@@ -23,30 +23,42 @@ class UojAdapter(SiteAdapter):
     homepage = "https://uoj.ac/problems"
     delay = 1.5
 
-    def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
-        page = 1
-        seen = set()
-        while True:
-            resp = self.get(f"https://uoj.ac/problems?page={page}")
-            soup = BeautifulSoup(decode_html(resp), "lxml")
-            fresh = 0
-            for a in soup.select('a[href*="/problem/"]'):
-                m = re.search(r"/problem/(\d+)(?:$|[?#])", a.get("href", ""))
-                if not m:
-                    continue
-                pid = m.group(1)
-                if pid in seen:
-                    continue
-                seen.add(pid)
-                fresh += 1
-                yield {
+    def _parse_page(self, page: int):
+        resp = self.get(f"https://uoj.ac/problems?page={page}")
+        soup = BeautifulSoup(decode_html(resp), "lxml")
+        refs = []
+        for a in soup.select('a[href*="/problem/"]'):
+            m = re.search(r"/problem/(\d+)(?:$|[?#])", a.get("href", ""))
+            if not m:
+                continue
+            pid = m.group(1)
+            refs.append(
+                {
                     "id": pid,
                     "title": a.get_text(" ", strip=True),
                     "url": f"https://uoj.ac/problem/{pid}",
                 }
-            if fresh == 0:
+            )
+        return refs, max_int_from_links(soup, r"page=(\d+)")
+
+    def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
+        first_refs, max_page = self._parse_page(1)
+        if max_page >= 1:
+            pages = list(range(max_page, 0, -1)) if self.order == "latest" else list(range(1, max_page + 1))
+        else:
+            pages = list(range(1, 200))
+        seen = set()
+        for page in pages:
+            refs = first_refs if page == 1 else self._parse_page(page)[0]
+            fresh = 0
+            for r in refs:
+                if r["id"] in seen:
+                    continue
+                seen.add(r["id"])
+                fresh += 1
+                yield r
+            if fresh == 0 and page > 1:
                 break
-            page += 1
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])

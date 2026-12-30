@@ -51,16 +51,32 @@ class LuoguAdapter(SiteAdapter):
     delay = 1.5
 
     def list_problems(self, limit: Optional[int] = None, ptype: str = "P") -> Iterator[dict]:
-        page = 1
-        while True:
-            resp = self.get(f"https://www.luogu.com.cn/problem/list?type={ptype}&page={page}")
+        base = f"https://www.luogu.com.cn/problem/list?type={ptype}&page={{page}}"
+
+        def fetch_page(page: int):
+            resp = self.get(base.format(page=page))
             data = _lentille(decode_html(resp))
             if not data:
                 raise RuntimeError("洛谷列表页缺少 lentille-context 数据块（可能被风控，试试设置 OJ_COOKIE_LUOGU）")
-            problems = (data.get("data") or {}).get("problems") or {}
+            return (data.get("data") or {}).get("problems") or {}
+
+        first = fetch_page(1)
+        count = first.get("count") or 0
+        per_page = first.get("perPage") or 50
+        last_page = max(1, (count + per_page - 1) // per_page)
+
+        if self.order == "latest":
+            pages = list(range(last_page, 0, -1))
+            cache = {1: first}
+        else:
+            pages = list(range(1, last_page + 1))
+            cache = {1: first}
+
+        for page in pages:
+            problems = cache.get(page) or fetch_page(page)
             items = problems.get("result") or []
             if not items:
-                break
+                continue
             for it in items:
                 pid = it.get("pid")
                 if not pid:
@@ -72,11 +88,6 @@ class LuoguAdapter(SiteAdapter):
                     "tags": [str(t) for t in it.get("tags") or []],
                     "url": f"https://www.luogu.com.cn/problem/{pid}",
                 }
-            count = problems.get("count") or 0
-            per_page = problems.get("perPage") or len(items)
-            if page * per_page >= count:
-                break
-            page += 1
 
     def fetch_problem(self, ref: dict) -> Problem:
         pid = ref["id"]

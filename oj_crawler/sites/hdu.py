@@ -16,7 +16,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, extract_sections, html_to_markdown
+from ..utils import decode_html, extract_sections, html_to_markdown, max_int_from_links
 
 _ROW_RE = re.compile(r'p\(\d+\s*,\s*(\d+)\s*,\s*-?\d+\s*,\s*"((?:[^"\\]|\\.)*)"')
 
@@ -27,11 +27,24 @@ class HduAdapter(SiteAdapter):
     homepage = "https://acm.hdu.edu.cn/"
     delay = 2.0
 
+    def _volume_pages(self):
+        resp = self.get("https://acm.hdu.edu.cn/listproblem.php?vol=1")
+        text = decode_html(resp)
+        soup = BeautifulSoup(text, "lxml")
+        max_vol = max_int_from_links(soup, r"vol=(\d+)")
+        if max_vol >= 1:
+            volumes = list(range(max_vol, 0, -1)) if self.order == "latest" else list(range(1, max_vol + 1))
+        else:
+            volumes = list(range(30, 0, -1)) if self.order == "latest" else list(range(1, 31))
+        return volumes, {1: text}
+
     def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
         seen = set()
-        for volume in range(1, 31):
-            resp = self.get(f"https://acm.hdu.edu.cn/listproblem.php?vol={volume}")
-            text = decode_html(resp)
+        volumes, cache = self._volume_pages()
+        for volume in volumes:
+            text = cache.get(volume)
+            if text is None:
+                text = decode_html(self.get(f"https://acm.hdu.edu.cn/listproblem.php?vol={volume}"))
             fresh = 0
             for m in _ROW_RE.finditer(text):
                 pid = m.group(1)

@@ -59,6 +59,7 @@ class SiteAdapter:
         cookie: Optional[str] = None,
         delay: Optional[float] = None,
         timeout: int = 30,
+        order: str = "latest",
     ):
         self.session = requests.Session()
         self.session.headers.update(DEFAULT_HEADERS)
@@ -70,6 +71,7 @@ class SiteAdapter:
         self.cookie = cookie
         self.delay = self.delay if delay is None else max(float(delay), 0.2)
         self.timeout = timeout
+        self.order = order if order in ("latest", "default") else "latest"
         self._last_request = 0.0
 
     # ------------------------------------------------------------------ http

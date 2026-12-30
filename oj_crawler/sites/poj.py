@@ -14,7 +14,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, extract_sections, html_to_markdown
+from ..utils import decode_html, extract_sections, html_to_markdown, max_int_from_links
 
 
 class PojAdapter(SiteAdapter):
@@ -25,9 +25,19 @@ class PojAdapter(SiteAdapter):
 
     def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
         seen = set()
-        for volume in range(1, 31):
-            resp = self.get(f"http://poj.org/problemlist?volume={volume}")
-            soup = BeautifulSoup(decode_html(resp), "lxml")
+        resp = self.get("http://poj.org/problemlist?volume=1")
+        soup1 = BeautifulSoup(decode_html(resp), "lxml")
+        max_vol = max_int_from_links(soup1, r"volume=(\d+)")
+        if max_vol >= 1:
+            volumes = list(range(max_vol, 0, -1)) if self.order == "latest" else list(range(1, max_vol + 1))
+        else:
+            volumes = list(range(30, 0, -1)) if self.order == "latest" else list(range(1, 31))
+        for volume in volumes:
+            if volume == 1:
+                soup = soup1
+            else:
+                r2 = self.get(f"http://poj.org/problemlist?volume={volume}")
+                soup = BeautifulSoup(decode_html(r2), "lxml")
             fresh = 0
             for a in soup.select('a[href*="problem?id="]'):
                 href = a.get("href", "")
@@ -44,7 +54,7 @@ class PojAdapter(SiteAdapter):
                     "title": a.get_text(" ", strip=True),
                     "url": f"http://poj.org/problem?id={pid}",
                 }
-            if fresh == 0 and volume > 1:
+            if fresh == 0 and max_vol == 0 and volume > 1:
                 break
 
     def fetch_problem(self, ref: dict) -> Problem:

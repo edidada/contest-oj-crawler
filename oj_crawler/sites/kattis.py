@@ -7,7 +7,7 @@ from typing import Iterator, Optional
 from bs4 import BeautifulSoup
 
 from ..base import Problem, SiteAdapter
-from ..utils import decode_html, extract_pre_pairs, html_to_markdown
+from ..utils import decode_html, extract_pre_pairs, html_to_markdown, max_int_from_links
 
 
 class KattisAdapter(SiteAdapter):
@@ -16,30 +16,40 @@ class KattisAdapter(SiteAdapter):
     homepage = "https://open.kattis.com/problems"
     delay = 1.5
 
-    def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
-        page = 0
-        seen = set()
-        while True:
-            resp = self.get(f"https://open.kattis.com/problems?page={page}")
-            soup = BeautifulSoup(decode_html(resp), "lxml")
-            fresh = 0
-            for a in soup.select('a[href^="/problems/"]'):
-                parts = [p for p in a["href"].split("/") if p]
-                if len(parts) != 2:
-                    continue
-                slug = parts[1]
-                if slug in seen or slug in ("problems",):
-                    continue
-                seen.add(slug)
-                fresh += 1
-                yield {
+    def _parse_page(self, page: int):
+        resp = self.get(f"https://open.kattis.com/problems?page={page}")
+        soup = BeautifulSoup(decode_html(resp), "lxml")
+        refs = []
+        for a in soup.select('a[href^="/problems/"]'):
+            parts = [p for p in a["href"].split("/") if p]
+            if len(parts) != 2:
+                continue
+            slug = parts[1]
+            if slug in ("problems",):
+                continue
+            refs.append(
+                {
                     "id": slug,
                     "title": a.get_text(" ", strip=True),
                     "url": f"https://open.kattis.com/problems/{slug}",
                 }
-            if fresh == 0:
-                break
-            page += 1
+            )
+        return refs, max_int_from_links(soup, r"page=(\d+)")
+
+    def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
+        first_refs, max_page = self._parse_page(0)
+        if self.order == "latest":
+            pages = list(range(max_page, 0, -1)) + [0]
+        else:
+            pages = [0] + list(range(1, max_page + 1))
+        seen = set()
+        for page in pages:
+            refs = first_refs if page == 0 else self._parse_page(page)[0]
+            for r in refs:
+                if r["id"] in seen:
+                    continue
+                seen.add(r["id"])
+                yield r
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"])

@@ -6,7 +6,16 @@ from bs4 import BeautifulSoup
 
 from oj_crawler.sites.hdu import _ROW_RE
 from oj_crawler.sites.luogu import _lentille
-from oj_crawler.utils import extract_sections, html_to_markdown
+from oj_crawler.utils import extract_sections, html_to_markdown, max_int_from_links
+
+
+def test_max_int_from_links():
+    soup = BeautifulSoup(
+        '<a href="?page=1"></a><a href="?page=17"></a><a href="listproblem.php?vol=3"></a>', "lxml"
+    )
+    assert max_int_from_links(soup, r"page=(\d+)") == 17
+    assert max_int_from_links(soup, r"vol=(\d+)") == 3
+    assert max_int_from_links(soup, r"nope=(\d+)") == 0
 
 
 def test_hdu_row_regex():

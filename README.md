@@ -70,8 +70,11 @@ python -m oj_crawler sites --json
 ### 3. 抓取单个站点
 
 ```bash
-# 抓 Codeforces 前 5 题
+# 抓 Codeforces 最新 5 题（--order 默认 latest：最新题/最新比赛优先）
 python -m oj_crawler fetch --site codeforces --limit 5 --out data
+
+# 站点原始顺序（从旧到新）
+python -m oj_crawler fetch --site codeforces --limit 5 --order default --out data
 
 # 抓洛谷（SSR 页面内嵌数据块，匿名可直接抓；如遇风控可传 Cookie 兜底）
 python -m oj_crawler fetch --site luogu --limit 5 --out data
@@ -97,20 +100,33 @@ python -m oj_crawler fetch --site all --limit 2 --out data
 ### 5. 校验与人工抽检
 
 ```bash
-# 校验全部：题量、空题面、$ / $$ 平衡、\begin{...}/\end{...} 配对、乱码
+# 校验全部：题量、空题面、标题为空、无样例、$ / $$ 平衡、\begin{...}/\end{...} 配对、乱码、公式占位符残留
 python -m oj_crawler validate --out data
 
 # 每站随机抽 3 题复制到 data/_sample/ 供人工比对
 python -m oj_crawler validate --out data --sample 3
 
-# 有问题就以非 0 退出（适合当门禁）
-python -m oj_crawler validate --out data --strict
+# 有问题就以非 0 退出（适合当门禁）；--min-per-site 要求每站题量下限
+python -m oj_crawler validate --out data --strict --min-per-site 300
 
 # 只校验单站
 python -m oj_crawler validate --out data --site luogu --sample 2
+
+# 合并多份产物后重建索引
+python -m oj_crawler reindex --out data
 ```
 
-### 6. 作为库调用
+### 6. 大规模抓取（GitHub Actions）
+
+`.github/workflows/crawl.yml` 为 `workflow_dispatch` 触发，按站点矩阵并行抓取：
+
+```bash
+gh workflow run crawl.yml --repo edidada/contest-oj-crawler -f limit=300 -f order=latest
+```
+
+每个站点一个 job（`timeout 120min`）→ 抓取 → 单站校验 → 上传产物；最后由 `summary` job 合并全部产物、重建 `index.jsonl`、做全量严格校验（`--strict --min-per-site <limit>`，任一题有问题或题量不足即失败）并上传 `data-all` 产物。
+
+### 7. 作为库调用
 
 ```python
 from pathlib import Path
@@ -149,6 +165,8 @@ data/
 3. `python -m oj_crawler fetch --site all --limit 2 --out data`（每站实抓 2 题，单站失败不拖垮整条流水线）
 4. `python -m oj_crawler validate --out data --sample 1`
 5. 上传 `data/` 产物（保留 7 天），并打印示例 markdown 前 60 行
+
+另有 `crawl.yml` 做按站点并行的大规模抓取 + 全量严格校验（见上文「大规模抓取」）。
 
 ## 排查工具
 

@@ -42,7 +42,7 @@ def cmd_fetch(args) -> int:
             print(f"[skip] 未知或未实现站点: {name}", file=sys.stderr)
             results.append({"site": name, "saved": 0, "skipped": 0, "failed": 1, "errors": ["未实现"]})
             continue
-        adapter = get_adapter(name, cookie=args.cookie, delay=args.delay)
+        adapter = get_adapter(name, cookie=args.cookie, delay=args.delay, order=args.order)
         stats = crawl_site(adapter, outdir, limit=args.limit, force=args.force)
         results.append(stats)
     print("\n== 汇总 ==")
@@ -60,13 +60,83 @@ def cmd_fetch(args) -> int:
 
 
 def cmd_validate(args) -> int:
-    report = validate_dir(Path(args.out), site=args.site, sample=args.sample)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    outdir = Path(args.out)
+    report = validate_dir(outdir, site=args.site, sample=args.sample)
+    print(f"{'站点':<12}{'题量':>6}{'通过':>6}{'有问题':>7}{'含样例':>7}{'均题面字符':>10}")
+    for s, r in report["sites"].items():
+        print(f"{s:<12}{r['total']:>6}{r['ok']:>6}{r['with_issues']:>7}{r['with_samples']:>7}{r['avg_chars']:>10}")
+    print(f"合计: {report['total']} 题，通过 {report['ok']}，有问题 {report['with_issues']}")
+    if report["issue_counts"]:
+        print("问题分布:", json.dumps(report["issue_counts"], ensure_ascii=False))
+        for s, r in report["sites"].items():
+            for it in r["issues"][:10]:
+                print(f"  [{s}] {it['file']}: {'; '.join(it['issues'])}")
+    # 落盘一份报告（去掉 ids 明细，便于归档）
+    slim = {
+        "total": report["total"],
+        "ok": report["ok"],
+        "with_issues": report["with_issues"],
+        "issue_counts": report["issue_counts"],
+        "sites": {
+            s: {
+                "total": r["total"],
+                "ok": r["ok"],
+                "with_issues": r["with_issues"],
+                "with_samples": r["with_samples"],
+                "avg_chars": r["avg_chars"],
+                "issues": r["issues"][:50],
+            }
+            for s, r in report["sites"].items()
+        },
+    }
+    try:
+        outdir.mkdir(parents=True, exist_ok=True)
+        (outdir / "validate_report.json").write_text(json.dumps(slim, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+    failed = False
     if report["total"] == 0:
         print("没有可校验的数据", file=sys.stderr)
         return 1
+    if args.min_per_site:
+        short = {s: r["total"] for s, r in report["sites"].items() if r["total"] < args.min_per_site}
+        if short:
+            print(f"题量不足 {args.min_per_site}:", json.dumps(short, ensure_ascii=False), file=sys.stderr)
+            failed = True
     if args.strict and report["with_issues"] > 0:
-        return 1
+        failed = True
+    return 1 if failed else 0
+
+
+def cmd_reindex(args) -> int:
+    """从各站点 json 重建 data/index.jsonl（多机/多 job 合并产物后使用）。"""
+    from datetime import datetime, timezone
+
+    out = Path(args.out)
+    rows = []
+    for site_dir in sorted(p for p in out.iterdir() if p.is_dir() and not p.name.startswith("_")):
+        for f in sorted(site_dir.glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            rows.append(
+                {
+                    "site": d.get("site", site_dir.name),
+                    "problem_id": d.get("problem_id", f.stem),
+                    "title": d.get("title", ""),
+                    "url": d.get("url", ""),
+                    "has_statement": bool(d.get("statement_html") or d.get("statement_markdown")),
+                    "samples": len(d.get("samples") or []),
+                    "fetched_at": d.get("fetched_at", ""),
+                }
+            )
+    (out / "index.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + ("\n" if rows else ""),
+        encoding="utf-8",
+    )
+    print(f"reindex: {len(rows)} 条 -> {out / 'index.jsonl'}")
     return 0
 
 
@@ -86,14 +156,25 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--force", action="store_true", help="已存在的题目也重新抓取")
     f.add_argument("--delay", type=float, default=None, help="请求间隔秒数，默认按站点设置")
     f.add_argument("--cookie", default=None, help="Cookie 字符串（也可用环境变量 OJ_COOKIE_<SITE>）")
+    f.add_argument(
+        "--order",
+        choices=["latest", "default"],
+        default="latest",
+        help="抓取顺序：latest=最新题目/最新比赛优先（默认），default=站点原始顺序",
+    )
     f.set_defaults(func=cmd_fetch)
 
     v = sub.add_parser("validate", help="校验抓取结果")
     v.add_argument("--out", default="data")
     v.add_argument("--site", default=None)
     v.add_argument("--sample", type=int, default=0, help="每站随机抽取 N 题复制到 _sample 目录供人工抽检")
+    v.add_argument("--min-per-site", type=int, default=0, help="要求每个站点至少 N 题，不足则返回非 0")
     v.add_argument("--strict", action="store_true", help="有问题时返回非 0")
     v.set_defaults(func=cmd_validate)
+
+    rx = sub.add_parser("reindex", help="从各站点 json 重建 index.jsonl")
+    rx.add_argument("--out", default="data")
+    rx.set_defaults(func=cmd_reindex)
     return p
 
 

@@ -1,0 +1,95 @@
+name: crawl
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "每个站点抓取题数"
+        default: "300"
+        required: true
+      order:
+        description: "抓取顺序：latest（最新优先）或 default"
+        default: "latest"
+        required: true
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [codeforces, luogu, atcoder, cses, kattis, poj, hdu, uoj]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Crawl ${{ matrix.site }}
+        run: python -m oj_crawler fetch --site ${{ matrix.site }} --limit ${{ inputs.limit }} --order ${{ inputs.order }} --out data
+        timeout-minutes: 120
+
+      - name: Validate ${{ matrix.site }}
+        run: python -m oj_crawler validate --out data --site ${{ matrix.site }} --sample 3
+        continue-on-error: true
+
+      - name: Upload ${{ matrix.site }} data
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: data-${{ matrix.site }}
+          path: |
+            data/${{ matrix.site }}/
+            data/_sample/
+            data/validate_report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  summary:
+    needs: crawl
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Download all site data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: data-*
+          merge-multiple: true
+          path: data
+
+      - name: Rebuild index
+        run: python -m oj_crawler reindex --out data
+
+      - name: Full validation (fail on any issue or short count)
+        run: python -m oj_crawler validate --out data --sample 2 --strict --min-per-site ${{ inputs.limit }}
+
+      - name: Show newest problems per site
+        run: python scripts/summary.py data
+
+      - name: Upload merged data
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: data-all
+          path: data/
+          if-no-files-found: ignore
+          retention-days: 7

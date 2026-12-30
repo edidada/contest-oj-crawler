@@ -107,6 +107,19 @@ def extract_pre_pairs(node) -> List[dict]:
     return samples
 
 
+def max_int_from_links(soup, pattern: str) -> int:
+    """从页面链接 href 中按正则取数字，返回最大值（用于发现最后一页 / 最大卷号）。"""
+    nums = []
+    for a in soup.select("a[href]"):
+        m = re.search(pattern, a.get("href", ""))
+        if m:
+            try:
+                nums.append(int(m.group(1)))
+            except (TypeError, ValueError):
+                pass
+    return max(nums) if nums else 0
+
+
 def extract_sections(soup, heading_selector: str, content_classes=(), content_tags=("div", "pre")):
     """按标题节点（POJ 的 p.pst / HDU 的 div.panel_title）抽取标题后紧跟的内容节点。
 

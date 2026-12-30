@@ -11,6 +11,7 @@ from ..base import Problem, SiteAdapter
 from ..utils import decode_html, extract_samples_by_label, html_to_markdown
 
 _RESOURCE = "https://kenkoooo.com/atcoder/resources/problems.json"
+_CONTESTS = "https://kenkoooo.com/atcoder/resources/contests.json"
 
 
 class AtCoderAdapter(SiteAdapter):
@@ -22,20 +23,34 @@ class AtCoderAdapter(SiteAdapter):
     def list_problems(self, limit: Optional[int] = None) -> Iterator[dict]:
         resp = self.get(_RESOURCE)
         data = resp.json()
+        start = {}
+        try:
+            for c in self.get(_CONTESTS).json():
+                start[c.get("id")] = c.get("start_epoch") or 0
+        except Exception:  # noqa: BLE001
+            start = {}
         seen = set()
+        refs = []
         for p in data:
             pid = p.get("id")
             cid = p.get("contest_id")
             if not pid or not cid or pid in seen:
                 continue
             seen.add(pid)
-            yield {
-                "id": pid,
-                "contest_id": cid,
-                "index": p.get("problem_index", ""),
-                "title": p.get("title") or p.get("name") or "",
-                "url": f"https://atcoder.jp/contests/{cid}/tasks/{pid}",
-            }
+            refs.append(
+                {
+                    "id": pid,
+                    "contest_id": cid,
+                    "index": p.get("problem_index", ""),
+                    "title": p.get("title") or p.get("name") or "",
+                    "url": f"https://atcoder.jp/contests/{cid}/tasks/{pid}",
+                    "sort_key": (start.get(cid, 0), cid, p.get("problem_index", "")),
+                }
+            )
+        if self.order == "latest":
+            refs.sort(key=lambda r: r["sort_key"], reverse=True)
+        for r in refs:
+            yield r
 
     def fetch_problem(self, ref: dict) -> Problem:
         resp = self.get(ref["url"] + "?lang=en")
