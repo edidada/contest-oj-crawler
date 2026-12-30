@@ -55,9 +55,17 @@ def probe(title: str, url: str, headers: dict) -> None:
                 "ptx": r'class="ptx"',
                 "sio": r'class="sio"',
                 "sout": r'class="sout"',
+                "feInjection": r"_feInjection",
+                "js-bundle": r"<script[^>]+src=",
             }.items()
         }
         print("counts:", counts, flush=True)
+        hrefs = re.findall(r'href=["\']?([^"\'\s>]+)', txt)
+        print("href sample:", hrefs[:15], flush=True)
+        for key in ("_feInjection", "Sample Input", "Sample Output", "showproblem"):
+            idx = txt.find(key)
+            if idx >= 0:
+                print(f"--- around {key!r}:", txt[max(0, idx - 120): idx + 260].replace("\n", " "), flush=True)
     except Exception as exc:  # noqa: BLE001
         print("ERR", type(exc).__name__, str(exc)[:200], flush=True)
 
