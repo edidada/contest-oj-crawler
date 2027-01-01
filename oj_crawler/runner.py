@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from .base import SiteAdapter, SkipProblem
+from .base import SiteAdapter, SiteBlockedError, SkipProblem
 from .storage import exists, save_problem
 
 
@@ -40,6 +40,7 @@ def crawl_site(
         "errors": [],
         "consecutive_failures": 0,
         "aborted": False,
+        "blocked": False,
         "elapsed": 0.0,
     }
     start = time.monotonic()
@@ -82,6 +83,11 @@ def crawl_site(
                     stats["aborted"] = True
                     log(f"[{adapter.name}] 连续失败 {stats['consecutive_failures']} 次，提前停止（可能被限流）")
                     break
+    except SiteBlockedError as exc:
+        stats["failed"] += 1
+        stats["blocked"] = True
+        stats["errors"].append(f"list_problems: {exc}")
+        log(f"[{adapter.name}] 列表获取失败（站点网关 IP 白名单拒绝）: {exc}")
     except Exception as exc:  # noqa: BLE001
         stats["failed"] += 1
         stats["errors"].append(f"list_problems: {exc}")

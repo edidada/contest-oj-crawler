@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from oj_crawler.base import Problem, SiteAdapter, SkipProblem
+import pytest
+
+from oj_crawler.base import Problem, SiteAdapter, SiteBlockedError, SkipProblem
 from oj_crawler.runner import crawl_site
 from oj_crawler.storage import render_markdown, save_problem
 from oj_crawler.utils import html_to_markdown, normalize_latex, safe_name
@@ -213,3 +215,45 @@ def test_cli_validate_expect_sites(tmp_path: Path, capsys):
     # 清单与实际一致 → 通过
     rc2 = main(["validate", "--out", str(tmp_path), "--expect-sites", "demo", "--min-per-site", "1"])
     assert rc2 == 0
+
+
+class _BlockedAdapter(SiteAdapter):
+    name = "blocked"
+    display_name = "Blocked"
+    delay = 0.2
+
+    def list_problems(self, limit=None):
+        raise SiteBlockedError("站点网关按来源 IP 拒绝访问（HTTP 403）")
+        yield  # pragma: no cover
+
+
+def test_gateway_ip_block_raises_site_blocked_without_retry():
+    """网关 IP 白名单 403（HDU 2027-01 的响应）要直接抛 SiteBlockedError 且不重试。"""
+    import requests
+
+    calls = []
+
+    class Dummy(SiteAdapter):
+        name = "dummy"
+        delay = 0.2
+
+    adapter = Dummy()
+    resp = requests.Response()
+    resp.status_code = 403
+    resp._content = b'{"message":"Your IP address is not allowed"}'
+    resp.headers["Content-Type"] = "application/json; charset=utf-8"
+    resp.url = "https://acm.hdu.edu.cn/listproblem.php?vol=1"
+
+    def fake_request(*args, **kwargs):
+        calls.append(args)
+        return resp
+
+    adapter.session.request = fake_request
+    with pytest.raises(SiteBlockedError, match="IP"):
+        adapter.get("https://acm.hdu.edu.cn/listproblem.php?vol=1")
+    assert len(calls) == 1  # 网关 IP 拒绝不重试
+
+
+def test_crawl_site_reports_blocked_flag(tmp_path: Path):
+    stats = crawl_site(_BlockedAdapter(), tmp_path, log=lambda m: None)
+    assert stats["blocked"] is True and stats["failed"] == 1 and stats["saved"] == 0

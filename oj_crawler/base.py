@@ -24,6 +24,14 @@ class SkipProblem(Exception):
     """题目在源站没有可用题面（如仅挂 PDF 链接、分节为空），跳过且不计为抓取失败。"""
 
 
+class SiteBlockedError(RuntimeError):
+    """站点网关按来源 IP 拒绝访问（如 Kong ip-restriction 返回 403 {"message":"Your IP address is not allowed"}）。
+
+    这类拒绝发生在网关层，跟 UA / Cookie / 重试无关：换 UA、加 Referer、重试都不会通过，
+    需要站点侧放行当前出口 IP，或改用被站点允许的网络出口。
+    """
+
+
 @dataclass
 class Problem:
     """统一的题目数据结构。"""
@@ -91,10 +99,20 @@ class SiteAdapter:
             try:
                 resp = self.session.request(method, url, timeout=self.timeout, **kwargs)
                 self._last_request = time.monotonic()
+                if resp.status_code == 403:
+                    body = (resp.text or "")[:300].strip()
+                    if "ip address is not allowed" in body.lower():
+                        raise SiteBlockedError(
+                            f"站点网关按来源 IP 拒绝访问（HTTP 403: {body}）: {url}；"
+                            "当前出口 IP 不在站点白名单内，重试/更换 UA 均无效，"
+                            "需等待站点放行或改用被站点允许的网络出口"
+                        )
                 if resp.status_code in (408, 425, 429, 500, 502, 503, 504):
                     raise requests.HTTPError(f"HTTP {resp.status_code} for {url}")
                 resp.raise_for_status()
                 return resp
+            except SiteBlockedError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 self._last_request = time.monotonic()

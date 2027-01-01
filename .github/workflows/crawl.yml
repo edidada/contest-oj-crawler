@@ -19,6 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # hdu: 2027-01-02 起 acm.hdu.edu.cn 前置 Kong 网关按来源 IP 白名单拦截
+        # （403 {"message":"Your IP address is not allowed"}），GitHub Runner 出口 IP 被拒。
+        # 仍保留矩阵项：站点放行后重跑即可恢复，缺数据时 summary 会按 --expect-sites 判失败。
         site: [codeforces, luogu, atcoder, cses, kattis, hdu, uoj]
     steps:
       - uses: actions/checkout@v4
@@ -54,13 +57,15 @@ jobs:
 
   # POJ 单 IP 约 45-50 个请求后就被限流（仍返回 200 但题面无正文），
   # 所以按「卷 × 分段(34/34/32)」拆成并行 job，每个 job 只发 ~35 个请求。
+  # POJ 共 31 卷：vol 1 = 题号 1000-1099 … vol 31 = 4000-4054；
+  # 31 卷 × 3 段 = 93 个 job，覆盖全部题号（1000-4054），不再只抓最新 10 卷。
   crawl-poj:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        volume: [31, 30, 29, 28, 27, 26, 25, 24, 23, 22]
+        volume: [31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
         part: [0, 1, 2]
     env:
       OJ_POJ_VOLUME: ${{ matrix.volume }}

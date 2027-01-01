@@ -39,8 +39,8 @@ contest-oj-crawler/
 | atcoder | AtCoder | 资源 + 网页 | ✅ 已实现 | 题表用 kenkoooo `problems.json` |
 | cses | CSES Problem Set | 静态页 | ✅ 已实现 | 结构简单 |
 | kattis | Kattis (open) | 静态页 | ✅ 已实现 | 题表分页（`?page=1..`，1 基）；无时间序，latest 等同默认顺序 |
-| poj | POJ 北大 OJ | 静态页 | ✅ 已实现 | GBK 自动识别；单 IP 约 50 请求限流 → 工作流按「卷 × 分段」并行；站点只挂 PDF/空白的题跳过（计入 `unsupported`） |
-| hdu | HDU 杭电 OJ | 静态页 | ✅ 已实现 | GBK 自动识别转 UTF-8 |
+| poj | POJ 北大 OJ | 静态页 | ✅ 已实现 | GBK 自动识别；单 IP 约 50 请求限流 → 工作流按「卷 × 分段」并行，覆盖 vol 1–31（题号 1000–4054）全部题目；站点只挂 PDF/空白的题跳过（计入 `unsupported`） |
+| hdu | HDU 杭电 OJ | 静态页 | ⚠️ 站点 IP 白名单 | GBK 自动识别转 UTF-8。**2027-01-02 起** `acm.hdu.edu.cn` 前置 Kong 网关按来源 IP 白名单拦截：GitHub Runner / 云主机出口一律返回 `403 {"message":"Your IP address is not allowed"}`（适配器会抛 `SiteBlockedError` 并明确报错），站点放行后重跑即可 |
 | uoj | UOJ | 静态页 | ✅ 已实现 | LaTeX 公式多，已做公式保护 |
 | acwing | AcWing | 动态页 | ⏳ 待适配 | 富文本 + 登录态，需 Playwright |
 | nowcoder | 牛客网 | 动态页 | ⏳ 待适配 | 动态渲染 + 登录，需 Playwright |
@@ -142,6 +142,8 @@ python -m oj_crawler reindex --out data
 
 抓取侧另有保护：**空题面不落盘**（按失败计），单站连续失败 8 次自动中止，避免把限流页当数据保存；源站本身没有题面正文的题（POJ 只挂 PDF 链接/分节为空）抛 `SkipProblem`，计入 `unsupported` 不算失败、不触发中止。
 
+网关层按 IP 白名单拒绝（如 HDU 2027-01-02 起返回的 `403 {"message":"Your IP address is not allowed"}`）会被识别成 `SiteBlockedError`：不做无意义的重试，runner 记 `blocked=True` 并以非 0 退出，日志直接点明是「站点网关 IP 白名单拒绝」而不是题面解析失败；`summary` 仍会因为 `--expect-sites` 缺该站而判失败，不会悄悄把缺站当成功。
+
 ### 6. 大规模抓取（GitHub Actions）
 
 `.github/workflows/crawl.yml` 为 `workflow_dispatch` 触发，按站点矩阵并行抓取：
@@ -151,7 +153,8 @@ gh workflow run crawl.yml --repo edidada/contest-oj-crawler -f limit=300 -f orde
 ```
 
 每个站点一个 job（`timeout 120min`）→ 抓取 → 单站校验 → 上传产物；
-POJ 另走 `crawl-poj` 矩阵：`volume ∈ [31..22]` × `part ∈ [0,1,2]`（每段 34/34/32 题，job 内 `OJ_POJ_VOLUME=<卷> fetch --skip part*34 --limit 34`），因为 POJ 单 IP 约 50 个请求后就会返回空题面；POJ 分片上传产物时 `path` 必须写 `data/`（传 `data/poj/` 会被 upload-artifact 剥掉 `poj/` 这一层，合并后文件掉到 `data/` 根目录，validate 看不到）；
+POJ 另走 `crawl-poj` 矩阵：`volume ∈ [31..1]`（31 卷，题号 1000–4054 全覆盖）× `part ∈ [0,1,2]`（每段 34/34/32 题，job 内 `OJ_POJ_VOLUME=<卷> fetch --skip part*34 --limit 34`），共 93 个 job，因为 POJ 单 IP 约 50 个请求后就会返回空题面；POJ 分片上传产物时 `path` 必须写 `data/`（传 `data/poj/` 会被 upload-artifact 剥掉 `poj/` 这一层，合并后文件掉到 `data/` 根目录，validate 看不到）；
+`hdu` 仍保留独立 job：站点网关目前按来源 IP 白名单拦截，失败时日志会写明 `站点网关 IP 白名单拒绝`，且 `summary` 的 `--expect-sites` 会判失败（不静默缺站）；
 最后由 `summary` job 合并全部产物、重建 `index.jsonl`、做全量严格校验（`--strict --min-per-site <limit> --expect-sites codeforces,luogu,atcoder,cses,kattis,poj,hdu,uoj`，任一题有问题、题量不足或某站缺数据即失败）并上传 `data-all` 产物。
 
 ### 7. 作为库调用
