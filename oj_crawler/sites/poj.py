@@ -139,15 +139,24 @@ class PojAdapter(SiteAdapter):
         if m:
             memory_limit = m.group(1)
 
+        md = html_to_markdown(html)
+        metadata: dict = {}
+        # 老题（如 1037/1114/1179/1265/1346/1451/1469/1522）源站 HTML 本身就带 U+FFFD 替换字符
+        # （原本的列表符号 / 引号在站点数据迁移时已损坏，浏览器打开同样是 ），
+        # 保持与源站一致不擅自改写，只记录数量，校验器据此把它降级为警告而不是硬错误。
+        n_repl = md.count("\ufffd")
+        if n_repl:
+            metadata["source_replacement_chars"] = n_repl
+
         return Problem(
             site=self.name,
             problem_id=ref["id"],
             title=title,
             url=ref["url"],
             statement_html=html,
-            statement_markdown=html_to_markdown(html),
+            statement_markdown=md,
             samples=samples,
             time_limit=time_limit,
             memory_limit=memory_limit,
-            metadata={},
+            metadata=metadata,
         )

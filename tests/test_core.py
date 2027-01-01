@@ -227,6 +227,23 @@ class _BlockedAdapter(SiteAdapter):
         yield  # pragma: no cover
 
 
+def test_validate_source_replacement_chars():
+    """POJ 老题源站自带 U+FFFD：适配器登记数量后降级为警告，未登记/数量不符仍是硬错误。"""
+    base = {"title": "T", "url": "http://x/1", "samples": [{"input": "1", "output": "2"}]}
+    text = "The planks have different lengths: \ufffdThe planks are numbered from 1 to N and N is up to 1000."
+    assert text.count("\ufffd") == 1
+    assert "疑似乱码" in _check_errors({**base, "statement_markdown": text})
+    declared = {**base, "statement_markdown": text, "metadata": {"source_replacement_chars": 1}}
+    assert _check_errors(declared) == []
+    assert any("U+FFFD" in w for w in _check_warnings(declared))
+    # 数量对不上（实际 2 处只声明 1 处）→ 仍按硬错误
+    text2 = text + " \ufffd extra"
+    assert "疑似乱码" in _check_errors({**declared, "statement_markdown": text2})
+    # 其它乱码模式即使有登记也仍是硬错误
+    bad = "Ã©tÃ© " * 20 + "\ufffd"
+    assert "疑似乱码" in _check_errors({**base, "statement_markdown": bad, "metadata": {"source_replacement_chars": 1}})
+
+
 def test_gateway_ip_block_raises_site_blocked_without_retry():
     """网关 IP 白名单 403（HDU 2027-01 的响应）要直接抛 SiteBlockedError 且不重试。"""
     import requests

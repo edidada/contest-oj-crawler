@@ -2,9 +2,9 @@
 
 硬错误（`--strict` 时返回非 0）：
 - 空题面、题面过短(<40 字符)、题面无正文（只剩分节标题 / 只有 PDF 链接 / 空白，去标题后正文<20 字）、
-  标题为空、缺少 url、疑似乱码、公式占位符残留
+  标题为空、缺少 url、疑似乱码（Ã./â€/ï¿½；U+FFFD 只有适配器登记了源站自带数量时才降级为警告）、公式占位符残留
 警告（默认只报告，可加 `--strict-warnings` 升级为失败）：
-- 无样例、$ 定界符数量为奇数、LaTeX 环境未闭合、疑似 \\xNN 转义残留
+- 无样例、$ 定界符数量为奇数、LaTeX 环境未闭合、疑似 \\xNN 转义残留、源站页面自带替换字符 U+FFFD
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import List, Optional
 
-_MOJIBAKE_RE = re.compile(r"(Ã.|â€|ï¿½|\ufffd)")
+_MOJIBAKE_RE = re.compile(r"(Ã.|â€|ï¿½)")
 _PLACEHOLDER_RE = re.compile(r"ZZMATHPLACEHOLDER\d+ZZ")
 _HEX_ESCAPE_RE = re.compile(r"\\x[0-9a-fA-F]{2}")
 _LATEX_ENVS = ("equation", "align", "aligned", "cases", "matrix", "pmatrix", "bmatrix")
@@ -61,6 +61,13 @@ def _check_errors(data: dict) -> List[str]:
         errors.append("缺少 url")
     if _MOJIBAKE_RE.search(text):
         errors.append("疑似乱码")
+    n_fffd = text.count("\ufffd")
+    if n_fffd:
+        declared = (data.get("metadata") or {}).get("source_replacement_chars")
+        # 源站 HTML 本身就带 U+FFFD（如 POJ 老题迁移损坏的列表符号），适配器已登记数量 → 只警告；
+        # 未登记或数量对不上，说明是抓取/解码环节引入的，仍按硬错误处理
+        if not (isinstance(declared, int) and declared == n_fffd):
+            errors.append("疑似乱码")
     if _PLACEHOLDER_RE.search(text):
         errors.append("公式占位符残留")
     return errors
@@ -82,6 +89,9 @@ def _check_warnings(data: dict) -> List[str]:
             warnings.append(f"{env} 环境未闭合")
     if _HEX_ESCAPE_RE.search(text):
         warnings.append("疑似 \\xNN 转义残留")
+    n_fffd = text.count("\ufffd")
+    if n_fffd and (data.get("metadata") or {}).get("source_replacement_chars") == n_fffd:
+        warnings.append(f"源站页面自带替换字符 U+FFFD ×{n_fffd}")
     return warnings
 
 
