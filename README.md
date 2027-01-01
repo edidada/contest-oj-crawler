@@ -123,7 +123,8 @@ python -m oj_crawler validate --out data
 python -m oj_crawler validate --out data --sample 3
 
 # 有硬错误就以非 0 退出（--strict）；--strict-warnings 警告也失败；--min-per-site 要求每站题量下限
-python -m oj_crawler validate --out data --strict --min-per-site 300
+# --expect-sites 要求这些站点的数据必须存在（防止某站产物没合并进来却校验通过）
+python -m oj_crawler validate --out data --strict --min-per-site 300 --expect-sites codeforces,luogu,atcoder,cses,kattis,poj,hdu,uoj
 
 # 只校验单站
 python -m oj_crawler validate --out data --site luogu --sample 2
@@ -150,8 +151,8 @@ gh workflow run crawl.yml --repo edidada/contest-oj-crawler -f limit=300 -f orde
 ```
 
 每个站点一个 job（`timeout 120min`）→ 抓取 → 单站校验 → 上传产物；
-POJ 另走 `crawl-poj` 矩阵：`volume ∈ [31..22]` × `part ∈ [0,1,2]`（每段 34/34/32 题，job 内 `OJ_POJ_VOLUME=<卷> fetch --skip part*34 --limit 34`），因为 POJ 单 IP 约 50 个请求后就会返回空题面；
-最后由 `summary` job 合并全部产物、重建 `index.jsonl`、做全量严格校验（`--strict --min-per-site <limit>`，任一题有问题或题量不足即失败）并上传 `data-all` 产物。
+POJ 另走 `crawl-poj` 矩阵：`volume ∈ [31..22]` × `part ∈ [0,1,2]`（每段 34/34/32 题，job 内 `OJ_POJ_VOLUME=<卷> fetch --skip part*34 --limit 34`），因为 POJ 单 IP 约 50 个请求后就会返回空题面；POJ 分片上传产物时 `path` 必须写 `data/`（传 `data/poj/` 会被 upload-artifact 剥掉 `poj/` 这一层，合并后文件掉到 `data/` 根目录，validate 看不到）；
+最后由 `summary` job 合并全部产物、重建 `index.jsonl`、做全量严格校验（`--strict --min-per-site <limit> --expect-sites codeforces,luogu,atcoder,cses,kattis,poj,hdu,uoj`，任一题有问题、题量不足或某站缺数据即失败）并上传 `data-all` 产物。
 
 ### 7. 作为库调用
 

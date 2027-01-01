@@ -85,7 +85,9 @@ jobs:
         if: always()
         with:
           name: data-poj-v${{ matrix.volume }}-p${{ matrix.part }}
-          path: data/poj/
+          # 必须传 data/ 而不是 data/poj/：upload-artifact 以「路径的公共祖先」为压缩根，
+          # 传 data/poj/ 会把 poj/ 这一层剥掉，合并解压后文件落到 data/ 根目录，validate 看不到
+          path: data/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -117,7 +119,7 @@ jobs:
         run: python -m oj_crawler reindex --out data
 
       - name: Full validation (fail on any issue or short count)
-        run: python -m oj_crawler validate --out data --sample 2 --strict --min-per-site ${{ inputs.limit }}
+        run: python -m oj_crawler validate --out data --sample 2 --strict --min-per-site ${{ inputs.limit }} --expect-sites codeforces,luogu,atcoder,cses,kattis,poj,hdu,uoj
 
       - name: Show newest problems per site
         run: python scripts/summary.py data

@@ -191,3 +191,25 @@ def test_render_interaction_sample():
     )
     md = render_markdown(p)
     assert "交互记录" in md and "? 1" in md
+
+
+def test_cli_validate_expect_sites(tmp_path: Path, capsys):
+    from oj_crawler.cli import main
+
+    save_problem(
+        Problem(
+            site="demo",
+            problem_id="1",
+            title="t",
+            url="http://x/1",
+            statement_markdown="Given $n$ compute $n^2$ and print it modulo 1e9+7 please.",
+            samples=[{"input": "1", "output": "1"}],
+        ),
+        tmp_path,
+    )
+    # 清单里有 poj 但数据目录里没有 → 返回 1
+    rc = main(["validate", "--out", str(tmp_path), "--expect-sites", "demo,poj"])
+    assert rc == 1 and "poj" in capsys.readouterr().err
+    # 清单与实际一致 → 通过
+    rc2 = main(["validate", "--out", str(tmp_path), "--expect-sites", "demo", "--min-per-site", "1"])
+    assert rc2 == 0

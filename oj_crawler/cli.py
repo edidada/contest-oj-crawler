@@ -119,6 +119,12 @@ def cmd_validate(args) -> int:
         if short:
             print(f"题量不足 {args.min_per_site}:", json.dumps(short, ensure_ascii=False), file=sys.stderr)
             failed = True
+    if getattr(args, "expect_sites", None):
+        expected = [s.strip() for s in args.expect_sites.split(",") if s.strip()]
+        missing = [s for s in expected if s not in report["sites"]]
+        if missing:
+            print(f"缺少站点数据: {missing}", file=sys.stderr)
+            failed = True
     if args.strict and report["with_issues"] > 0:
         failed = True
     if getattr(args, "strict_warnings", False) and report["with_warnings"] > 0:
@@ -187,6 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--site", default=None)
     v.add_argument("--sample", type=int, default=0, help="每站随机抽取 N 题复制到 _sample 目录供人工抽检")
     v.add_argument("--min-per-site", type=int, default=0, help="要求每个站点至少 N 题，不足则返回非 0")
+    v.add_argument("--expect-sites", default=None, help="逗号分隔的站点清单；缺任何一个站点的数据就返回非 0（防止某站产物没合并进来却校验通过）")
     v.add_argument("--strict", action="store_true", help="有硬错误时返回非 0")
     v.add_argument("--strict-warnings", action="store_true", help="有警告时也返回非 0")
     v.set_defaults(func=cmd_validate)
